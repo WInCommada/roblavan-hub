@@ -2144,24 +2144,19 @@ do
 	end
 	function Mod.setPursuitSprint(enabled)
 		if enabled then
-			if State.pursuitSprint then return end
-			-- Не отпускаем клавишу, которую пользователь держит сам.
-			if S.UIS:IsKeyDown(Enum.KeyCode.LeftControl) then return end
-			if S.VIM then
-				local ok = pcall(function() S.VIM:SendKeyEvent(true, Enum.KeyCode.LeftControl, false, game) end)
-				if ok then State.pursuitSprint = "vim"; return end
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not hum or hum.Health <= 0 then return end
+			if State.pursuitSpeedHumanoid ~= hum then
+				Mod.setPursuitSprint(false)
+				State.pursuitSpeedHumanoid = hum
+				State.pursuitSavedSpeed = hum.WalkSpeed
 			end
-			if type(keypress) == "function" and type(keyrelease) == "function" then
-				if pcall(keypress, 0x11) then State.pursuitSprint = "os"; return end
-			end
+			if hum.WalkSpeed ~= 21 then hum.WalkSpeed = 21 end
 		else
-			local method = State.pursuitSprint
-			State.pursuitSprint = nil
-			if method == "vim" and S.VIM then
-				pcall(function() S.VIM:SendKeyEvent(false, Enum.KeyCode.LeftControl, false, game) end)
-			elseif method == "os" and type(keyrelease) == "function" then
-				pcall(keyrelease, 0x11)
-			end
+			local hum, speed = State.pursuitSpeedHumanoid, State.pursuitSavedSpeed
+			State.pursuitSpeedHumanoid, State.pursuitSavedSpeed = nil, nil
+			if hum and hum.Parent and speed and hum.WalkSpeed == 21 then hum.WalkSpeed = speed end
 		end
 	end
 
@@ -3173,6 +3168,64 @@ do
 	fxLayer.ClipsDescendants = true
 	fxLayer.ZIndex = 12
 	fxLayer.Parent = backdrop
+	local weatherLayer = Instance.new("Frame")
+	weatherLayer.Name = "MenuWeather"
+	weatherLayer.Size = UDim2.fromScale(1, 1)
+	weatherLayer.BackgroundTransparency = 1
+	weatherLayer.ClipsDescendants = true
+	weatherLayer.Active = false
+	weatherLayer.ZIndex = 45
+	weatherLayer.Parent = layer
+	UI.MenuWeather = weatherLayer
+	State.menuWeather = {}
+	for i = 1, 40 do
+		local flake = Instance.new("Frame")
+		local size = math.random(2, 5)
+		flake.Size = UDim2.fromOffset(size, size)
+		flake.BackgroundColor3 = Color3.fromRGB(240, 245, 255)
+		flake.BackgroundTransparency = 0.15 + math.random() * 0.4
+		flake.BorderSizePixel = 0
+		flake.Visible = false
+		flake.ZIndex = 46
+		flake.Parent = weatherLayer
+		addCorner(flake, UDim.new(1, 0))
+		table.insert(State.menuWeather, { obj = flake, x = math.random(), y = math.random(), speed = 0.08 + math.random() * 0.14, phase = math.random() * 6.28 })
+	end
+	local spaceLayer = Instance.new("Frame")
+	spaceLayer.Name = "SpaceBackground"
+	spaceLayer.Size = UDim2.fromScale(1, 1)
+	spaceLayer.BackgroundColor3 = Color3.fromRGB(3, 5, 24)
+	spaceLayer.BackgroundTransparency = 0.12
+	spaceLayer.BorderSizePixel = 0
+	spaceLayer.Visible = false
+	spaceLayer.ZIndex = 12
+	spaceLayer.Parent = backdrop
+	UI.SpaceBackground = spaceLayer
+	State.spaceStars = {}
+	for i = 1, 85 do
+		local star = Instance.new("Frame")
+		local size = i % 12 == 0 and 4 or (i % 3 == 0 and 2 or 1)
+		star.Size = UDim2.fromOffset(size, size)
+		star.Position = UDim2.fromScale(math.random(), math.random())
+		star.BackgroundColor3 = i % 4 == 0 and Color3.fromRGB(133, 183, 255) or Color3.fromRGB(240, 241, 255)
+		star.BorderSizePixel = 0
+		star.ZIndex = 13
+		star.Parent = spaceLayer
+		addCorner(star, UDim.new(1, 0))
+		table.insert(State.spaceStars, { obj = star, phase = math.random() * 6.28 })
+	end
+	for i, color in ipairs({ Color3.fromRGB(55, 35, 140), Color3.fromRGB(28, 92, 155), Color3.fromRGB(124, 42, 135) }) do
+		local nebula = Instance.new("Frame")
+		nebula.AnchorPoint = Vector2.new(0.5, 0.5)
+		nebula.Position = UDim2.fromScale(0.18 + (i - 1) * 0.31, 0.25 + (i % 2) * 0.45)
+		nebula.Size = UDim2.fromOffset(360, 360)
+		nebula.BackgroundColor3 = color
+		nebula.BackgroundTransparency = 0.88
+		nebula.BorderSizePixel = 0
+		nebula.ZIndex = 12
+		nebula.Parent = spaceLayer
+		addCorner(nebula, UDim.new(1, 0))
+	end
 	for i = 1, 16 do
 		local dot = Instance.new("Frame")
 		dot.Size = UDim2.fromOffset(i % 3 + 3, i % 3 + 3)
@@ -3338,6 +3391,8 @@ do
 	end
 	local hud = panel("InfoHUD", UDim2.fromOffset(250, 88), UDim2.fromOffset(12, 62))
 	UI.InfoHud = hud
+	hud.Active = true
+	Mod.makeDraggable(hud, hud)
 	local logo = Instance.new("Frame")
 	logo.Size = UDim2.fromOffset(25, 25)
 	logo.Position = UDim2.fromOffset(9, 8)
@@ -3357,15 +3412,49 @@ do
 	avatar.Parent = hud
 	addCorner(avatar, UDim.new(1, 0))
 	Mod.loadAvatar(LocalPlayer.UserId, avatar)
-	label(hud, UDim2.fromOffset(44, 49), UDim2.fromOffset(190, 14), LocalPlayer.Name, THEME.TextPrimary, Enum.Font.GothamBold, 11)
+	label(hud, UDim2.fromOffset(44, 49), UDim2.fromOffset(145, 14), LocalPlayer.Name, THEME.TextPrimary, Enum.Font.GothamBold, 11)
 	local coords = label(hud, UDim2.fromOffset(40, 30), UDim2.fromOffset(200, 16), "XYZ: —", THEME.TextSecondary, Enum.Font.Gotham, 11)
 	local ping = label(hud, UDim2.fromOffset(44, 64), UDim2.fromOffset(100, 14), "Пинг: —", THEME.TextSecondary, Enum.Font.Gotham, 11)
-	local fps = label(hud, UDim2.fromOffset(155, 64), UDim2.fromOffset(85, 14), "FPS: —", THEME.TextSecondary, Enum.Font.Gotham, 11)
+	local fps = label(hud, UDim2.fromOffset(190, 49), UDim2.fromOffset(58, 14), "FPS: —", THEME.TextSecondary, Enum.Font.Gotham, 11)
 	local tpsPanel = panel("ServerTPS", UDim2.fromOffset(125, 34), UDim2.new(1, -12, 0, 62), Vector2.new(1, 0))
 	UI.TpsHud = tpsPanel
+	tpsPanel.Active = true
+	Mod.makeDraggable(tpsPanel, tpsPanel)
 	local tps = label(tpsPanel, UDim2.fromOffset(10, 0), UDim2.new(1, -20, 1, 0), "TPS: —", THEME.AccentBright, Enum.Font.GothamBold, 12)
+	local binds = panel("KeybindHUD", UDim2.fromOffset(250, 54), UDim2.fromOffset(12, 160))
+	UI.KeybindHud = binds
+	binds.Active = true
+	Mod.makeDraggable(binds, binds)
+	label(binds, UDim2.fromOffset(10, 5), UDim2.new(1, -20, 0, 22), "Горячие клавиши", THEME.TextPrimary, Enum.Font.GothamBold, 12)
+	local bindRows = {}
+	local function refreshBinds()
+		local features = {}
+		for _, feature in pairs(State.featureRegistry) do
+			if feature.GetKeybind() then table.insert(features, feature) end
+		end
+		table.sort(features, function(a, b) return a.Title < b.Title end)
+		for i, feature in ipairs(features) do
+			local row = bindRows[i]
+			if not row then
+				row = label(binds, UDim2.fromOffset(10, 27 + (i - 1) * 19), UDim2.new(1, -20, 0, 19), "", THEME.TextSecondary, Enum.Font.Gotham, 11)
+				bindRows[i] = row
+			end
+			row.Visible = true
+			local status = feature.OnPress and "ДЕЙСТВИЕ" or (feature.GetState() and "ВКЛ" or "ВЫКЛ")
+			row.Text = string.format("%s  [%s]  •  %s", feature.Title, formatKeyName(feature.GetKeybind()), status)
+			row.TextColor3 = feature.OnPress and THEME.TextSecondary or (feature.GetState() and Color3.fromRGB(108, 226, 152) or THEME.TextMuted)
+		end
+		for i = #features + 1, #bindRows do bindRows[i].Visible = false end
+		if #features == 0 then
+			local row = bindRows[1]
+			if not row then row = label(binds, UDim2.fromOffset(10, 27), UDim2.new(1, -20, 0, 19), "", THEME.TextMuted, Enum.Font.Gotham, 11); bindRows[1] = row end
+			row.Visible, row.Text, row.TextColor3 = true, "Нет назначенных клавиш", THEME.TextMuted
+		end
+		binds.Size = UDim2.fromOffset(250, 33 + math.max(#features, 1) * 19)
+	end
 	function Mod.updateInfoHud()
 		if not Settings.InfoHudEnabled then return end
+		refreshBinds()
 		local char = LocalPlayer.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if root then
@@ -4631,6 +4720,7 @@ do
 		Settings.InfoHudEnabled = en
 		if UI.InfoHud then UI.InfoHud.Visible = en end
 		if UI.TpsHud then UI.TpsHud.Visible = en end
+		if UI.KeybindHud then UI.KeybindHud.Visible = en end
 	end)
 	infoHudCard.AddNote("Координаты, профиль, пинг и серверный TPS (если доступен).")
 	local hatCard = Mod.createFeatureCard(UI.Pages.Visuals, "chineseHat", "Китайская шляпа", false, 4, function(en)
@@ -4638,7 +4728,7 @@ do
 		if en then Mod.updateChineseHats() else Mod.clearChineseHats() end
 	end)
 	hatCard.AddNote("Шляпы для вас и игроков из Click Friend. Видны только на вашем клиенте.")
-	local cursorCard = Mod.createFeatureCard(UI.Pages.Visuals, "menuCursorParticles", "Частицы курсора в меню", false, 5, function(en)
+	local cursorCard = Mod.createFeatureCard(UI.Pages.Settings, "menuCursorParticles", "Частицы курсора в меню", false, 4, function(en)
 		Settings.MenuCursorParticlesEnabled = en
 		for _, particle in ipairs(State.menuCursorParticles) do
 			particle.obj.Visible = en
@@ -4951,6 +5041,78 @@ do
 	local CARD_WIDTH = 316
 	local HEADER_HEIGHT = 44
 
+	local backgroundCard = Instance.new("Frame")
+	backgroundCard.Size = UDim2.fromOffset(CARD_WIDTH, 145)
+	backgroundCard.BackgroundColor3 = THEME.CardBg
+	backgroundCard.BorderSizePixel = 0
+	backgroundCard.LayoutOrder = 5
+	backgroundCard.ZIndex = 22
+	backgroundCard.Parent = UI.Pages.Settings
+	addCorner(backgroundCard, UDim.new(0, 11))
+	addStroke(backgroundCard, THEME.CardBorder, 1, 0.08)
+	local backgroundTitle = Instance.new("TextLabel")
+	backgroundTitle.Size = UDim2.new(1, -32, 0, 38)
+	backgroundTitle.Position = UDim2.fromOffset(16, 5)
+	backgroundTitle.BackgroundTransparency = 1
+	backgroundTitle.Text = "Фон меню"
+	backgroundTitle.TextColor3 = THEME.TextPrimary
+	backgroundTitle.Font = Enum.Font.GothamMedium
+	backgroundTitle.TextSize = 15
+	backgroundTitle.TextXAlignment = Enum.TextXAlignment.Left
+	backgroundTitle.ZIndex = 24
+	backgroundTitle.Parent = backgroundCard
+	local backgroundMode, backgroundButtons = "dots", {}
+	local function setBackground(mode)
+		if mode ~= "dots" and mode ~= "snow" and mode ~= "space" then return end
+		backgroundMode = mode
+		State.menuBackgroundMode = mode
+		UI.SpaceBackground.Visible = mode == "space"
+		State.snowSurfaces = nil
+		for _, p in ipairs(State.menuWeather) do
+			p.obj.Parent = UI.MenuWeather
+			p.obj.ZIndex = 46
+			p.obj.Visible = mode == "snow"
+			p.y = math.random()
+			p.rest = nil
+		end
+		for _, p in ipairs(State.animatedSparks) do
+			p.obj.Visible = mode == "dots"
+			p.obj.BackgroundColor3 = mode == "space" and Color3.fromRGB(220, 230, 255) or THEME.Accent
+		end
+		for _, p in ipairs(State.animatedOrbs) do p.obj.Visible = mode == "dots" end
+		for key, button in pairs(backgroundButtons) do
+			button.BackgroundColor3 = key == mode and THEME.AccentSoft or THEME.PillBg
+		end
+	end
+	for i, entry in ipairs({ { "dots", "Точки" }, { "snow", "Снег" }, { "space", "Космос" } }) do
+		local b = Instance.new("TextButton")
+		b.Position = UDim2.fromOffset(16 + (i - 1) * 94, 53)
+		b.Size = UDim2.fromOffset(86, 34)
+		b.BackgroundColor3 = THEME.PillBg
+		b.BorderSizePixel = 0
+		b.Text = entry[2]
+		b.TextColor3 = THEME.TextPrimary
+		b.Font = Enum.Font.GothamMedium
+		b.TextSize = 12
+		b.ZIndex = 24
+		b.Parent = backgroundCard
+		addCorner(b, UDim.new(0, 6))
+		backgroundButtons[entry[1]] = b
+		b.MouseButton1Click:Connect(function() setBackground(entry[1]) end)
+	end
+	local backgroundNote = Instance.new("TextLabel")
+	backgroundNote.Position = UDim2.fromOffset(16, 95)
+	backgroundNote.Size = UDim2.new(1, -32, 0, 35)
+	backgroundNote.BackgroundTransparency = 1
+	backgroundNote.Text = "Одновременно выбран только один эффект."
+	backgroundNote.TextColor3 = THEME.TextMuted
+	backgroundNote.Font = Enum.Font.Gotham
+	backgroundNote.TextSize = 11
+	backgroundNote.TextWrapped = true
+	backgroundNote.ZIndex = 24
+	backgroundNote.Parent = backgroundCard
+	State.configControls["menuBackground"] = { get = function() return backgroundMode end, set = setBackground }
+	setBackground("dots")
 	local infoCard = Instance.new("Frame")
 	infoCard.Size = UDim2.fromOffset(CARD_WIDTH, 152)
 	infoCard.BackgroundColor3 = THEME.CardBg
@@ -5875,6 +6037,60 @@ trackConn(S.Run.RenderStepped:Connect(function(dt)
 			particle.obj.Position = UDim2.fromOffset(particle.position.X, particle.position.Y)
 		end
 	end
+	if State.menuBackgroundMode == "snow" then
+		local viewport = UI.MenuLayer.AbsoluteSize
+		if viewport.X > 0 and viewport.Y > 0 then
+			local page = UI.Pages[State.activeTab]
+			if not State.snowSurfaceTime or t - State.snowSurfaceTime >= 0.2 or State.snowSurfaceTab ~= State.activeTab then
+				State.snowSurfaceTime, State.snowSurfaceTab = t, State.activeTab
+				local surfaces = {}
+				if page and page.Visible then
+					local pp, ps = page.AbsolutePosition, page.AbsoluteSize
+					for _, card in ipairs(page:GetChildren()) do
+						if card:IsA("Frame") and card.Visible then
+							local p, s = card.AbsolutePosition, card.AbsoluteSize
+							if p.Y >= pp.Y and p.Y <= pp.Y + ps.Y and p.X + s.X >= pp.X and p.X <= pp.X + ps.X then
+								table.insert(surfaces, { left = math.max(p.X, pp.X), right = math.min(p.X + s.X, pp.X + ps.X), y = p.Y, card = card, cardX = p.X, width = s.X })
+							end
+						end
+					end
+				end
+				State.snowSurfaces = surfaces
+			end
+			for _, flake in ipairs(State.menuWeather) do
+				if flake.rest then
+					flake.rest -= dt
+					if flake.rest <= 0 or not flake.obj.Parent or not flake.obj:IsDescendantOf(page) then
+						flake.obj.Parent = UI.MenuWeather
+						flake.obj.ZIndex = 46
+						flake.y = -0.02; flake.x = math.random(); flake.rest = nil
+					end
+				else
+					local oldY = flake.y * viewport.Y
+					flake.y += flake.speed * dt
+					flake.x += math.sin(t * 1.3 + flake.phase) * dt * 0.008
+					local px, py = flake.x * viewport.X, flake.y * viewport.Y
+					for _, surface in ipairs(State.snowSurfaces or {}) do
+						if px >= surface.left and px <= surface.right and oldY <= surface.y and py >= surface.y then
+							flake.y = (surface.y - 2) / viewport.Y
+							flake.rest = 0.8 + math.random() * 1.2
+							flake.obj.Parent = surface.card
+							flake.obj.ZIndex = 50
+							flake.obj.Position = UDim2.new(math.clamp((px - surface.cardX) / math.max(surface.width, 1), 0, 1), 0, 0, 2)
+							break
+						end
+					end
+					if flake.y > 1.02 then flake.y = -0.02; flake.x = math.random() end
+				end
+				if not flake.rest then flake.obj.Position = UDim2.fromScale(flake.x, flake.y) end
+			end
+		end
+	end
+	if State.menuBackgroundMode == "space" then
+		for _, star in ipairs(State.spaceStars) do
+			star.obj.BackgroundTransparency = 0.15 + (math.sin(t * 2 + star.phase) * 0.5 + 0.5) * 0.65
+		end
+	end
 
 	for _, orb in ipairs(State.animatedOrbs) do
 		local x = orb.baseX + math.sin(t * orb.speedX + orb.phase) * 0.08
@@ -5885,7 +6101,7 @@ trackConn(S.Run.RenderStepped:Connect(function(dt)
 	end
 
 	for _, sp in ipairs(State.animatedSparks) do
-		sp.y += sp.vy * dt
+		sp.y += sp.vy * dt * (State.menuBackgroundMode == "space" and 0.35 or 1)
 		sp.x += (sp.vx + math.sin(t * 1.4 + sp.phase) * 0.006) * dt
 		if sp.y < -0.04 then
 			sp.y = 1.04
@@ -5897,7 +6113,7 @@ trackConn(S.Run.RenderStepped:Connect(function(dt)
 			sp.x = -0.04
 		end
 		sp.obj.Position = UDim2.fromScale(sp.x, sp.y)
-		sp.obj.BackgroundTransparency = math.clamp(sp.baseTrans + math.sin(t * 2.4 + sp.phase) * 0.16, 0.2, 0.94)
+		sp.obj.BackgroundTransparency = math.clamp(sp.baseTrans + math.sin(t * (State.menuBackgroundMode == "space" and 4 or 2.4) + sp.phase) * 0.2, 0.2, 0.94)
 	end
 end))
 
@@ -5958,12 +6174,26 @@ trackConn(S.Run.Heartbeat:Connect(function()
 		local obsidian = Mod.findToolByName("Obsidian")
 		local crystal = Mod.findToolByName("End Crystal")
 		local canMace = mace and (Settings.MaceOneShot or wind)
-		local canCrystal = obsidian and crystal and workspace:FindFirstChild("EndCrystals")
-		local mode = "critical"
+		local char = LocalPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local sword = Mod.findToolByName("Netherite Sword")
+		local canCrystal = obsidian and crystal and workspace:FindFirstChild("EndCrystals") and root
+		local crystalNearTarget = false
+		if canCrystal and workspace.CurrentCamera then
+			local look = workspace.CurrentCamera.CFrame.LookVector
+			local forward = Vector3.new(look.X, 0, look.Z)
+			if forward.Magnitude > 0.1 then
+				local place = root.Position + forward.Unit * Settings.CrystalPlaceDistance
+				crystalNearTarget = (place - activeTarget.Part.Position).Magnitude <= 7
+			end
+		end
+		local mode = sword and "critical" or "wait"
 		if hpRatio > 0.5 and canMace and activeTarget.Distance <= math.min(Settings.MaceDistance, Settings.Distance) and os.clock() - State.lastMaceTime >= Settings.MaceCooldown then
 			mode = "mace"
-		elseif hpRatio > 0.5 and canCrystal and activeTarget.Distance <= 10 and os.clock() - State.lastCrystalTime >= Settings.CrystalCooldown then
+		elseif hpRatio > 0.5 and canCrystal and crystalNearTarget and os.clock() - State.lastCrystalTime >= Settings.CrystalCooldown then
 			mode = "crystal"
+		elseif not sword and canMace and activeTarget.Distance <= math.min(Settings.MaceDistance, Settings.Distance) and os.clock() - State.lastMaceTime >= Settings.MaceCooldown then
+			mode = "mace"
 		end
 		if State.aiMode ~= mode then
 			State.aiMode = mode
@@ -5977,7 +6207,7 @@ trackConn(S.Run.Heartbeat:Connect(function()
 			Settings.AutoCrystalEnabled = true
 			State.isAttacking, State.isCrystalling = true, true
 			task.spawn(Mod.performAutoCrystal)
-		elseif os.clock() - State.lastAttackTime >= Settings.AttackCooldown then
+		elseif mode == "critical" and os.clock() - State.lastAttackTime >= Settings.AttackCooldown then
 			State.isAttacking = true
 			task.spawn(Mod.performFlickAttack, activeTarget)
 		end
