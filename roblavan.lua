@@ -98,6 +98,8 @@ local Settings = {
 	AutoCrystalEnabled = false,
 	AIAttackEnabled = false,
 	CrystalCooldown = 0.12,
+	CrystalPlaceDistance = 10,
+	CrystalReplaceDistance = 10,
 	MaceDistance = 14,          -- Дистанция сближения для срабатывания и удара булавой
 	MinMaceDistance = 5,
 	MaxMaceDistance = 40,
@@ -2578,9 +2580,10 @@ function Mod.performAutoCrystal()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { char }
 		local top = State.crystalObsidianTop
-		if State.crystalObsidianCharacter ~= char or not top or (root.Position - top).Magnitude >= 10 then
+		if State.crystalObsidianCharacter ~= char or not top or not State.crystalPlacementOrigin or (root.Position - State.crystalPlacementOrigin).Magnitude >= Settings.CrystalReplaceDistance then
 		State.crystalObsidianTop = nil
 		State.crystalObsidianCharacter = nil
+		State.crystalPlacementOrigin = nil
 		if not Mod.equipItemByName("Obsidian") then
 			Mod.addLog("Кристаллы", "Obsidian не найден", "off")
 			return
@@ -2589,7 +2592,7 @@ function Mod.performAutoCrystal()
 		local look = savedCF.LookVector
 		local horizontal = Vector3.new(look.X, 0, look.Z)
 		if horizontal.Magnitude < 0.1 then horizontal = Vector3.new(1, 0, 0) end
-		local castPos = root.Position + horizontal.Unit * 10
+		local castPos = root.Position + horizontal.Unit * Settings.CrystalPlaceDistance
 		local ground = workspace:Raycast(castPos + Vector3.new(0, 3, 0), Vector3.new(0, -20, 0), params)
 		if not ground then Mod.addLog("Кристаллы", "Поверхность рядом не найдена", "info"); return end
 		local place = ground.Position
@@ -2615,6 +2618,7 @@ function Mod.performAutoCrystal()
 		top = (placed and placed.Position.Y > place.Y + 0.3) and placed.Position or (place + Vector3.new(0, 3, 0))
 		State.crystalObsidianTop = top
 		State.crystalObsidianCharacter = char
+		State.crystalPlacementOrigin = root.Position
 		end
 		local container = workspace:FindFirstChild("EndCrystals")
 		if not container then Mod.addLog("Кристаллы", "Workspace.EndCrystals не найден", "info"); return end
@@ -4574,6 +4578,12 @@ do
 		if en then Mod.stopPursuit() end
 	end)
 	crystalCard.AddNote("Нужны Obsidian и End Crystal. Ставит их перед вами без цели атаки.")
+	crystalCard.AddSlider("crystalPlaceDistance", "Дистанция установки", 3, 20, Settings.CrystalPlaceDistance, 1,
+		function(v) return string.format("%d", v) end,
+		function(v) Settings.CrystalPlaceDistance = v end)
+	crystalCard.AddSlider("crystalReplaceDistance", "Отойти для установки", 3, 40, Settings.CrystalReplaceDistance, 1,
+		function(v) return string.format("%d", v) end,
+		function(v) Settings.CrystalReplaceDistance = v end)
 	local totemCard = Mod.createFeatureCard(UI.Pages.Combat, "autoTotem", "Авто тотем", false, 5, function(en)
 		Settings.AutoTotemEnabled = en
 		if not en then Mod.stopAutoTotem(true) end
