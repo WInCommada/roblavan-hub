@@ -1,4 +1,4 @@
--- LocalScript (1 файл — roblavan, оптимизирован под лимит регистров Luau)
+-- LocalScript (1 файл — Roblavan HUB, оптимизирован под лимит регистров Luau)
 
 local S = {
 	Players = game:GetService("Players"),
@@ -28,8 +28,9 @@ do
 	pcall(function() S.Run:UnbindFromRenderStep("CombatAssistCursorUnlock") end)
 	pcall(function() S.Run:UnbindFromRenderStep("RoblavanCursorUnlock") end)
 	pcall(function() S.Run:UnbindFromRenderStep("RoblavanFreecam") end)
+	pcall(function() S.Run:UnbindFromRenderStep("RoblavanModeCursor") end)
 
-	for _, name in ipairs({ "CombatAssistGUI", "RoblavanGUI" }) do
+	for _, name in ipairs({ "CombatAssistGUI", "RoblavanGUI", "RoblavanModeSelector" }) do
 		local old = PlayerGui:FindFirstChild(name)
 		if old then old:Destroy() end
 	end
@@ -55,6 +56,73 @@ do
 	if oldFx then oldFx:Destroy() end
 end
 
+-- Выбор набора функций перед созданием меню.
+local Mode = "Kit"
+do
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "RoblavanModeSelector"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 2147483647
+	gui.Parent = PlayerGui
+	local backdrop = Instance.new("Frame")
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+	backdrop.BackgroundTransparency = 0.25
+	backdrop.Parent = gui
+	local modal = Instance.new("TextButton")
+	modal.Size = UDim2.fromScale(1, 1)
+	modal.BackgroundTransparency = 1
+	modal.Text = ""
+	modal.Modal = true
+	modal.ZIndex = 1
+	modal.Parent = backdrop
+	local box = Instance.new("Frame")
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.Position = UDim2.fromScale(0.5, 0.5)
+	box.Size = UDim2.fromOffset(340, 190)
+	box.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+	box.BorderSizePixel = 0
+	box.ZIndex = 2
+	box.Parent = backdrop
+	local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 12); corner.Parent = box
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -24, 0, 48)
+	title.Position = UDim2.fromOffset(12, 10)
+	title.BackgroundTransparency = 1
+	title.Text = "Roblavan HUB • Choose mode"
+	title.TextColor3 = Color3.fromRGB(238, 238, 244)
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 15
+	title.ZIndex = 3
+	title.Parent = box
+	local selected = Instance.new("BindableEvent")
+	local previousBehavior, previousIcon = S.UIS.MouseBehavior, S.UIS.MouseIconEnabled
+	S.Run:BindToRenderStep("RoblavanModeCursor", Enum.RenderPriority.Last.Value, function()
+		S.UIS.MouseBehavior = Enum.MouseBehavior.Default
+		S.UIS.MouseIconEnabled = true
+	end)
+	for i, entry in ipairs({ { "Kit", "Kit PVP FFA" }, { "MM2", "MM2" } }) do
+		local b = Instance.new("TextButton")
+		b.Position = UDim2.fromOffset(20, 58 + (i - 1) * 55)
+		b.Size = UDim2.new(1, -40, 0, 42)
+		b.BackgroundColor3 = Color3.fromRGB(75, 46, 100)
+		b.Text = entry[2]
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 14
+		b.ZIndex = 3
+		b.Parent = box
+		local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = b
+		b.MouseButton1Click:Connect(function() selected:Fire(entry[1]) end)
+	end
+	Mode = selected.Event:Wait()
+	S.Run:UnbindFromRenderStep("RoblavanModeCursor")
+	S.UIS.MouseBehavior, S.UIS.MouseIconEnabled = previousBehavior, previousIcon
+	selected:Destroy()
+	gui:Destroy()
+end
+
 -- === НАСТРОЙКИ ===
 local Settings = {
 	Sounds = {
@@ -71,6 +139,7 @@ local Settings = {
 	MinDistance = 5,
 	MaxDistance = 100,
 	TargetWait = 5,
+	PursuitSpeed = 21,
 	MinTargetWait = 0,
 	MaxTargetWait = 30,
 
@@ -100,6 +169,7 @@ local Settings = {
 	CrystalCooldown = 0.12,
 	CrystalPlaceDistance = 10,
 	CrystalReplaceDistance = 10,
+	CoinFarmSpeed = 18,
 	MaceDistance = 14,          -- Дистанция сближения для срабатывания и удара булавой
 	MinMaceDistance = 5,
 	MaxMaceDistance = 40,
@@ -356,6 +426,7 @@ end
 
 local function formatKeyName(keyCode)
 	if not keyCode then return "NONE" end
+	if keyCode == Enum.UserInputType.MouseButton3 then return "MOUSE3" end
 	return KEY_SHORT_NAMES[keyCode.Name] or string.upper(keyCode.Name)
 end
 
@@ -515,6 +586,24 @@ do
 			for _, p in ipairs(parts) do
 				S.Tween:Create(p, TweenInfo.new(0.18), { BackgroundColor3 = newColor }):Play()
 			end
+		end
+	end
+
+	function Icons.Pistol(parent, color, z)
+		local holder = Instance.new("Frame")
+		holder.Size = UDim2.fromOffset(20, 20)
+		holder.AnchorPoint = Vector2.new(0.5, 0.5)
+		holder.Position = UDim2.fromScale(0.5, 0.5)
+		holder.BackgroundTransparency = 1
+		holder.ZIndex = z or 34
+		holder.Parent = parent
+		local parts = {
+			makePart(holder, UDim2.fromOffset(16, 5), UDim2.fromScale(0.5, 0.32), 0, color, UDim.new(0, 2), z),
+			makePart(holder, UDim2.fromOffset(5, 9), UDim2.fromScale(0.34, 0.66), 12, color, UDim.new(0, 2), z),
+			makePart(holder, UDim2.fromOffset(5, 2), UDim2.fromScale(0.63, 0.53), 0, color, UDim.new(1, 0), z)
+		}
+		return function(newColor)
+			for _, p in ipairs(parts) do S.Tween:Create(p, TweenInfo.new(0.18), { BackgroundColor3 = newColor }):Play() end
 		end
 	end
 
@@ -1633,6 +1722,8 @@ do
 
 	function Mod.clickRMB(holdTime)
 		if State.isDestroyed then return end
+		local originalMouseBehavior = S.UIS.MouseBehavior
+		local originalMouseIcon = S.UIS.MouseIconEnabled
 		local usedVIM = false
 		local usedOS = false
 
@@ -1649,6 +1740,10 @@ do
 		elseif not usedVIM and type(mouse2click) == "function" then
 			pcall(mouse2click)
 			task.wait(holdTime or 0.05)
+			if Mode == "MM2" and not State.isDestroyed and not Settings.MenuVisible then
+				S.UIS.MouseBehavior = originalMouseBehavior
+				S.UIS.MouseIconEnabled = originalMouseIcon
+			end
 			return
 		end
 
@@ -1668,6 +1763,10 @@ do
 			local char = LocalPlayer.Character
 			local tool = char and char:FindFirstChildOfClass("Tool")
 			if tool then pcall(function() tool:Activate() end) end
+		end
+		if Mode == "MM2" and not State.isDestroyed and not Settings.MenuVisible then
+			S.UIS.MouseBehavior = originalMouseBehavior
+			S.UIS.MouseIconEnabled = originalMouseIcon
 		end
 	end
 
@@ -1820,6 +1919,7 @@ do
 	end
 
 	function Mod.updateAutoEat()
+		if State.isClickPearl or State.isElytraAction then return end
 		if State.isAutoTotem then
 			if State.isAutoEating then Mod.stopAutoEat(false) end
 			return
@@ -2131,6 +2231,8 @@ do
 
 	function Mod.stopPursuit()
 		Mod.setPursuitSprint(false)
+		State.pursuitProgressPosition = nil
+		State.pursuitProgressTime = nil
 		State.pursuitModel = nil
 		if not State.pursuingTarget then return end
 		State.pursuingTarget = false
@@ -2152,12 +2254,18 @@ do
 				State.pursuitSpeedHumanoid = hum
 				State.pursuitSavedSpeed = hum.WalkSpeed
 			end
-			if hum.WalkSpeed ~= 21 then hum.WalkSpeed = 21 end
+			local speed = Settings.PursuitSpeed
+			if hum.WalkSpeed ~= speed then hum.WalkSpeed = speed end
+			State.pursuitAppliedSpeed = speed
 		else
-			local hum, speed = State.pursuitSpeedHumanoid, State.pursuitSavedSpeed
+			local hum, speed, applied = State.pursuitSpeedHumanoid, State.pursuitSavedSpeed, State.pursuitAppliedSpeed
 			State.pursuitSpeedHumanoid, State.pursuitSavedSpeed = nil, nil
-			if hum and hum.Parent and speed and hum.WalkSpeed == 21 then hum.WalkSpeed = speed end
+			State.pursuitAppliedSpeed = nil
+			if hum and hum.Parent and speed and hum.WalkSpeed == applied then hum.WalkSpeed = speed end
 		end
+	end
+	function Mod.jumpForPursuit()
+		return reliableJump()
 	end
 
 	function Mod.getLockedOrNearestTarget(maxDist)
@@ -2806,7 +2914,7 @@ function Mod.stopAutoTotem(restore)
 end
 
 function Mod.updateAutoTotem()
-	if State.isAutoTotem or not Settings.AutoTotemEnabled or State.isDestroyed then return end
+	if State.isAutoTotem or State.isClickPearl or State.isElytraAction or not Settings.AutoTotemEnabled or State.isDestroyed then return end
 	if os.clock() - State.totemLastEnd < Settings.AutoTotemCooldown then return end
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -2979,9 +3087,124 @@ end
 -- Локальные метки здоровья других игроков.
 do
 	local tags = {}
+	local function destroyEntry(entry)
+		entry.destroyed = true
+		if entry.connections then for _, conn in ipairs(entry.connections) do conn:Disconnect() end end
+		entry.gui:Destroy()
+	end
+	local function bindInventory(entry, player, char, backpack)
+		if entry.connections then for _, conn in ipairs(entry.connections) do conn:Disconnect() end end
+		entry.connections = {}
+		entry.backpack = backpack
+		local function refresh()
+			if entry.destroyed then return end
+			local playerGui = player:FindFirstChildOfClass("PlayerGui")
+			local voxelHud = playerGui and playerGui:FindFirstChild("VoxelPackHUD", true)
+			if voxelHud then
+				local found = false
+				for i, slot in ipairs(entry.slots) do
+					local source = voxelHud:FindFirstChild("Slot" .. tostring(i), true)
+					local icon = source and source:FindFirstChild("SwordIcon", true)
+					local image = source and (source:IsA("ImageButton") or source:IsA("ImageLabel")) and source.Image or ""
+					if image == "" and source then
+						local nested = source:FindFirstChildWhichIsA("ImageLabel", true) or source:FindFirstChildWhichIsA("ImageButton", true)
+						if nested then image = nested.Image end
+					end
+					if slot.pixelClone then slot.pixelClone:Destroy(); slot.pixelClone = nil end
+					if icon and icon:IsA("GuiObject") and icon.Visible then
+						local ok, clone = pcall(function() return icon:Clone() end)
+						if ok and clone then
+							for _, child in ipairs(clone:GetDescendants()) do
+								if child:IsA("LuaSourceContainer") then child:Destroy() end
+							end
+							local originalSize = icon.AbsoluteSize
+							clone.AnchorPoint = Vector2.new(0.5, 0.5)
+							clone.Position = UDim2.fromScale(0.5, 0.5)
+							clone.Size = UDim2.fromOffset(math.max(originalSize.X, 1), math.max(originalSize.Y, 1))
+							clone.Parent = slot.frame
+							local scale = Instance.new("UIScale")
+							scale.Scale = 18 / math.max(originalSize.X, originalSize.Y, 1)
+							scale.Parent = clone
+							slot.pixelClone = clone
+						end
+					end
+					slot.frame.Visible = image ~= "" or slot.pixelClone ~= nil
+					slot.image.Image = image
+					slot.image.Visible = image ~= ""
+					slot.viewport.Visible = false
+					slot.fallback.Visible = false
+					slot.stroke.Color = THEME.CardBorder
+					slot.stroke.Thickness = 1
+					slot.item, slot.texture = nil, nil
+					if image ~= "" or slot.pixelClone then found = true end
+				end
+				if found then return end
+			end
+			local tools = {}
+			for _, container in ipairs(backpack and { char, backpack } or { char }) do
+				for _, item in ipairs(container:GetChildren()) do
+					if item:IsA("Tool") then table.insert(tools, item) end
+				end
+			end
+			table.sort(tools, function(a, b)
+				if (a.Parent == char) ~= (b.Parent == char) then return a.Parent == char end
+				return a.Name < b.Name
+			end)
+			for i, slot in ipairs(entry.slots) do
+				if slot.pixelClone then slot.pixelClone:Destroy(); slot.pixelClone = nil end
+				local item = tools[i]
+				slot.frame.Visible = item ~= nil
+				if item then
+					slot.image.Image = item.TextureId
+					if slot.item ~= item or slot.texture ~= item.TextureId then
+						slot.item, slot.texture = item, item.TextureId
+						slot.world:ClearAllChildren()
+						slot.viewport.Visible = false
+						slot.fallback.Visible = false
+						if item.TextureId == "" then
+							local parts = {}
+							for _, desc in ipairs(item:GetDescendants()) do
+								if desc:IsA("BasePart") then table.insert(parts, desc) end
+							end
+							if #parts > 0 then
+								local model = Instance.new("Model")
+								model.Parent = slot.world
+								for _, part in ipairs(parts) do
+									local ok, clone = pcall(function() return part:Clone() end)
+									if ok and clone then
+										for _, child in ipairs(clone:GetDescendants()) do
+											if child:IsA("LuaSourceContainer") or child:IsA("Constraint") or child:IsA("JointInstance") then child:Destroy() end
+										end
+										clone.Anchored = true
+										clone.Transparency = 0
+										clone.Parent = model
+									end
+								end
+								if #model:GetChildren() > 0 then
+									local cf, size = model:GetBoundingBox()
+									local distance = math.max(size.X, size.Y, size.Z, 0.5) * 3.5
+									slot.camera.CFrame = CFrame.lookAt(cf.Position + Vector3.new(distance, distance * 0.7, distance), cf.Position)
+									slot.viewport.Visible = true
+								else slot.fallback.Visible = true end
+							else slot.fallback.Visible = true end
+						end
+					end
+					slot.image.Visible = item.TextureId ~= ""
+					slot.stroke.Color = item.Parent == char and THEME.AccentBright or THEME.CardBorder
+					slot.stroke.Thickness = item.Parent == char and 2 or 1
+				end
+			end
+		end
+		for _, container in ipairs(backpack and { char, backpack } or { char }) do
+			table.insert(entry.connections, container.ChildAdded:Connect(function(item) if item:IsA("Tool") then refresh() end end))
+			table.insert(entry.connections, container.ChildRemoved:Connect(function(item) if item:IsA("Tool") then task.defer(refresh) end end))
+		end
+		entry.refreshInventory = refresh
+		refresh()
+	end
 	function Mod.clearHpTags()
 		for player, entry in pairs(tags) do
-			entry.gui:Destroy()
+			destroyEntry(entry)
 			tags[player] = nil
 		end
 	end
@@ -2997,20 +3220,20 @@ do
 					active[player] = true
 					local entry = tags[player]
 					if entry and (entry.head ~= head or not entry.gui.Parent) then
-						entry.gui:Destroy()
+						destroyEntry(entry)
 						entry = nil
 					end
 					if not entry then
 						local gui = Instance.new("BillboardGui")
 						gui.Name = "RoblavanHPTag"
 						gui.Adornee = head
-						gui.Size = UDim2.fromOffset(100, 26)
+						gui.Size = UDim2.fromOffset(180, 46)
 						gui.StudsOffset = Vector3.new(0, 2.5, 0)
 						gui.AlwaysOnTop = true
 						gui.MaxDistance = 200
 						gui.Parent = head
 						local label = Instance.new("TextLabel")
-						label.Size = UDim2.fromScale(1, 1)
+						label.Size = UDim2.new(1, 0, 0, 23)
 						label.BackgroundColor3 = THEME.CardBg
 						label.BackgroundTransparency = 0.2
 						label.BorderSizePixel = 0
@@ -3018,6 +3241,72 @@ do
 						label.TextSize = 13
 						label.Parent = gui
 						addCorner(label, UDim.new(0, 7))
+						local nameLabel = Instance.new("TextLabel")
+						nameLabel.Position = UDim2.fromOffset(0, 23)
+						nameLabel.Size = UDim2.new(1, 0, 0, 21)
+						nameLabel.BackgroundColor3 = THEME.CardBg
+						nameLabel.BackgroundTransparency = 0.2
+						nameLabel.BorderSizePixel = 0
+						nameLabel.Text = player.Name
+						nameLabel.TextColor3 = THEME.TextPrimary
+						nameLabel.Font = Enum.Font.GothamMedium
+						nameLabel.TextSize = 11
+						nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+						nameLabel.Parent = gui
+						addCorner(nameLabel, UDim.new(0, 7))
+						if false then -- Инвентарь временно отключён.
+						local inventory = Instance.new("Frame")
+						inventory.Position = UDim2.fromOffset(0, 23)
+						inventory.Size = UDim2.new(1, 0, 0, 23)
+						inventory.BackgroundColor3 = THEME.CardBg
+						inventory.BackgroundTransparency = 0.2
+						inventory.BorderSizePixel = 0
+						inventory.Parent = gui
+						addCorner(inventory, UDim.new(0, 7))
+						local layout = Instance.new("UIListLayout")
+						layout.FillDirection = Enum.FillDirection.Horizontal
+						layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+						layout.VerticalAlignment = Enum.VerticalAlignment.Center
+						layout.Padding = UDim.new(0, 3)
+						layout.Parent = inventory
+						local slots = {}
+						for i = 1, 9 do
+							local frame = Instance.new("Frame")
+							frame.Size = UDim2.fromOffset(20, 20)
+							frame.BackgroundColor3 = THEME.PillBg
+							frame.BorderSizePixel = 0
+							frame.LayoutOrder = i
+							frame.Visible = false
+							frame.Parent = inventory
+							addCorner(frame, UDim.new(0, 4))
+							local stroke = addStroke(frame, THEME.CardBorder, 1, 0)
+							local image = Instance.new("ImageLabel")
+							image.Size = UDim2.new(1, -2, 1, -2)
+							image.Position = UDim2.fromOffset(1, 1)
+							image.BackgroundTransparency = 1
+							image.Parent = frame
+							local viewport = Instance.new("ViewportFrame")
+							viewport.Size = UDim2.fromScale(1, 1)
+							viewport.BackgroundTransparency = 1
+							viewport.Visible = false
+							viewport.Parent = frame
+							local world = Instance.new("WorldModel")
+							world.Parent = viewport
+							local camera = Instance.new("Camera")
+							camera.FieldOfView = 40
+							camera.Parent = viewport
+							viewport.CurrentCamera = camera
+							local fallback = Instance.new("TextLabel")
+							fallback.Size = UDim2.fromScale(1, 1)
+							fallback.BackgroundTransparency = 1
+							fallback.Text = "?"
+							fallback.TextColor3 = THEME.TextMuted
+							fallback.Font = Enum.Font.GothamBold
+							fallback.TextSize = 12
+							fallback.Parent = frame
+							table.insert(slots, { frame = frame, image = image, fallback = fallback, stroke = stroke, viewport = viewport, world = world, camera = camera })
+						end
+						end
 						entry = { gui = gui, label = label, head = head }
 						tags[player] = entry
 					end
@@ -3029,7 +3318,7 @@ do
 			end
 		end
 		for player, entry in pairs(tags) do
-			if not active[player] then entry.gui:Destroy(); tags[player] = nil end
+			if not active[player] then destroyEntry(entry); tags[player] = nil end
 		end
 	end
 end
@@ -3335,6 +3624,9 @@ do
 
 	UI.Pages = {
 		Combat = createGridPage("Combat"),
+		Murder = createGridPage("Murder"),
+		Innocent = createGridPage("Innocent"),
+		Sheriff = createGridPage("Sheriff"),
 		Visuals = createGridPage("Visuals"),
 		Plugins = createGridPage("Plugins"),
 		Settings = createGridPage("Settings"),
@@ -3402,7 +3694,7 @@ do
 	logo.Parent = hud
 	addCorner(logo, UDim.new(0, 7))
 	Icons.Brand(logo, THEME.Accent, 6)
-	label(hud, UDim2.fromOffset(40, 8), UDim2.fromOffset(145, 24), "roblavan", THEME.TextPrimary, Enum.Font.GothamBold, 14)
+	label(hud, UDim2.fromOffset(40, 8), UDim2.fromOffset(145, 24), "Roblavan HUB", THEME.TextPrimary, Enum.Font.GothamBold, 14)
 	local avatar = Instance.new("ImageLabel")
 	avatar.Size = UDim2.fromOffset(27, 27)
 	avatar.Position = UDim2.fromOffset(10, 49)
@@ -3440,8 +3732,10 @@ do
 				bindRows[i] = row
 			end
 			row.Visible = true
-			local status = feature.OnPress and "ДЕЙСТВИЕ" or (feature.GetState() and "ВКЛ" or "ВЫКЛ")
-			row.Text = string.format("%s  [%s]  •  %s", feature.Title, formatKeyName(feature.GetKeybind()), status)
+			local english = State.language ~= "ru"
+			local status = feature.OnPress and (english and "ACTION" or "ДЕЙСТВИЕ") or (feature.GetState() and (english and "ON" or "ВКЛ") or (english and "OFF" or "ВЫКЛ"))
+			local title = Mod.translateText and Mod.translateText(feature.Title) or feature.Title
+			row.Text = string.format("%s  [%s]  •  %s", title, formatKeyName(feature.GetKeybind()), status)
 			row.TextColor3 = feature.OnPress and THEME.TextSecondary or (feature.GetState() and Color3.fromRGB(108, 226, 152) or THEME.TextMuted)
 		end
 		for i = #features + 1, #bindRows do bindRows[i].Visible = false end
@@ -3462,7 +3756,8 @@ do
 			coords.Text = string.format("XYZ: %.0f, %.0f, %.0f", p.X, p.Y, p.Z)
 		else coords.Text = "XYZ: —" end
 		local ok, value = pcall(function() return LocalPlayer:GetNetworkPing() end)
-		ping.Text = ok and string.format("Пинг: %d мс", math.floor(value * 1000 + 0.5)) or "Пинг: —"
+		local english = State.language ~= "ru"
+		ping.Text = ok and string.format(english and "Ping: %d ms" or "Пинг: %d мс", math.floor(value * 1000 + 0.5)) or (english and "Ping: —" or "Пинг: —")
 		fps.Text = State.hudFps and string.format("FPS: %d", State.hudFps) or "FPS: —"
 		-- Сервер может опубликовать свой TPS атрибутом ServerTPS в Workspace.
 		local serverTPS = workspace:GetAttribute("ServerTPS")
@@ -3475,7 +3770,7 @@ do
 	local dock = Instance.new("Frame")
 	dock.Name = "BottomDock"
 	dock.AnchorPoint = Vector2.new(0.5, 1)
-	dock.Size = UDim2.fromOffset(486, 48)
+	dock.Size = UDim2.fromOffset(Mode == "MM2" and 530 or 486, 48)
 	dock.Position = UDim2.new(0.5, 0, 1, -22)
 	dock.BackgroundColor3 = THEME.DockBg
 	dock.BackgroundTransparency = 0.04
@@ -3498,7 +3793,7 @@ do
 	tooltip.Position = UDim2.new(0.5, 0, 0, -10)
 	tooltip.BackgroundColor3 = THEME.CardBg
 	tooltip.BackgroundTransparency = 1
-	tooltip.Text = "roblavan"
+	tooltip.Text = "Roblavan HUB"
 	tooltip.TextColor3 = THEME.TextPrimary
 	tooltip.TextTransparency = 1
 	tooltip.Font = Enum.Font.GothamMedium
@@ -3559,7 +3854,7 @@ do
 	local setBrandColor = Icons.Brand(brandBtn, THEME.TextPrimary, 34)
 	brandBtn.MouseEnter:Connect(function()
 		setBrandColor(THEME.AccentBright)
-		showTooltip("roblavan", brandBtn.AbsolutePosition.X - dock.AbsolutePosition.X + 18)
+		showTooltip("Roblavan HUB", brandBtn.AbsolutePosition.X - dock.AbsolutePosition.X + 18)
 	end)
 	brandBtn.MouseLeave:Connect(function()
 		setBrandColor(THEME.TextPrimary)
@@ -3610,21 +3905,27 @@ do
 		return btn
 	end
 
-	createDockTab("Combat", "Комбат", Icons.Sword, 3)
-	createDockTab("Visuals", "Визуалы", Icons.Sparkles, 4)
-	createDockTab("Plugins", "Плагины", Icons.Plugin, 5)
-	createDockTab("Logs", "Логи", Icons.Folder, 6)
-	createDockTab("Config", "Конфиги", Icons.Folder, 7)
-	createDockTab("Settings", "Настройки", Icons.MoreCircle, 8)
+	if Mode == "MM2" then
+		createDockTab("Murder", "Мардер", Icons.Sword, 3)
+		createDockTab("Innocent", "Мирный", Icons.Plugin, 4)
+		createDockTab("Sheriff", "Шериф", Icons.Pistol, 5)
+	else
+		createDockTab("Combat", "Комбат", Icons.Sword, 3)
+	end
+	createDockTab("Visuals", "Визуалы", Icons.Sparkles, Mode == "MM2" and 6 or 4)
+	if Mode ~= "MM2" then createDockTab("Plugins", "Плагины", Icons.Plugin, 5) end
+	createDockTab("Logs", "Логи", Icons.Folder, Mode == "MM2" and 7 or 6)
+	createDockTab("Config", "Конфиги", Icons.Folder, Mode == "MM2" and 8 or 7)
+	createDockTab("Settings", "Настройки", Icons.MoreCircle, Mode == "MM2" and 9 or 8)
 
-	addDivider(9)
+	addDivider(10)
 
 	local compactBtn = Instance.new("TextButton")
 	compactBtn.Size = UDim2.fromOffset(34, 34)
 	compactBtn.BackgroundTransparency = 1
 	compactBtn.Text = ""
 	compactBtn.AutoButtonColor = false
-	compactBtn.LayoutOrder = 10
+	compactBtn.LayoutOrder = 11
 	compactBtn.ZIndex = 32
 	compactBtn.Parent = row
 
@@ -3650,7 +3951,7 @@ do
 	avatarBtn.BackgroundTransparency = 1
 	avatarBtn.Text = ""
 	avatarBtn.AutoButtonColor = false
-	avatarBtn.LayoutOrder = 11
+	avatarBtn.LayoutOrder = 12
 	avatarBtn.ZIndex = 32
 	avatarBtn.Parent = row
 
@@ -3691,7 +3992,7 @@ do
 	end)
 	avatarBtn.MouseLeave:Connect(hideTooltip)
 	avatarBtn.MouseButton1Click:Connect(function()
-		Mod.notify("Профиль", "Игрок: " .. LocalPlayer.Name .. "  •  roblavan", "info")
+		Mod.notify("Профиль", "Игрок: " .. LocalPlayer.Name .. "  •  Roblavan HUB", "info")
 	end)
 
 	function Mod.selectTab(tabName)
@@ -3726,7 +4027,7 @@ do
 		end)
 	end
 
-	Mod.selectTab("Combat")
+	Mod.selectTab(Mode == "MM2" and "Murder" or "Combat")
 end
 
 -- 3. Виджет HP цели
@@ -3866,9 +4167,9 @@ do
 
 			local statusSuffix = ""
 			if Settings.WallCheck and isVisible == false then
-				statusSuffix = "  •  За стеной"
+				statusSuffix = State.language ~= "ru" and "  •  Behind wall" or "  •  За стеной"
 			elseif Settings.AutoMaceEnabled then
-				statusSuffix = Settings.MaceOneShot and "  •  Ван шот" or "  •  Булава"
+				statusSuffix = State.language ~= "ru" and (Settings.MaceOneShot and "  •  One shot" or "  •  Mace") or (Settings.MaceOneShot and "  •  Ван шот" or "  •  Булава")
 			end
 
 			avStroke.Color = col
@@ -3890,7 +4191,7 @@ do
 			nameLbl.Text = "Нет цели"
 			pctPill.Text = "0%"
 			pctPill.TextColor3 = THEME.TextMuted
-			subLbl.Text = Settings.AttackEnabled and "Ожидание цели в радиусе..." or "Включите «Атаку»..."
+			subLbl.Text = State.language ~= "ru" and (Settings.AttackEnabled and "Waiting for a target..." or "Enable Attack...") or (Settings.AttackEnabled and "Ожидание цели в радиусе..." or "Включите «Атаку»...")
 
 			S.Tween:Create(barFill, TweenInfo.new(0.15), {
 				Size = UDim2.new(0, 0, 1, 0),
@@ -4204,6 +4505,40 @@ do
 			bindBtn.Position = UDim2.new(1, -90, 0.5, -11)
 			titleLbl.Size = UDim2.new(1, -112, 1, 0)
 			titleLbl.TextColor3 = THEME.TextPrimary
+		end
+		function api.AddActionBind(actionId, actionTitle, callback)
+			itemOrder += 1
+			local button = Instance.new("TextButton")
+			button.Size = UDim2.new(1, 0, 0, 32)
+			button.BackgroundColor3 = THEME.PillBg
+			button.BorderSizePixel = 0
+			button.TextColor3 = THEME.TextPrimary
+			button.Font = Enum.Font.GothamMedium
+			button.TextSize = 12
+			button.LayoutOrder = itemOrder
+			button.ZIndex = 25
+			button.Parent = body
+			addCorner(button, UDim.new(0, 6))
+			local key, listening = nil, false
+			local action = { Id = actionId, Title = actionTitle }
+			local function refresh() button.Text = actionTitle .. "  [" .. (listening and "..." or formatKeyName(key)) .. "]" end
+			function action.GetKeybind() return key end
+			function action.SetKeybind(value) key = value; listening = false; refresh() end
+			function action.SetListening(value) listening = value; refresh() end
+			function action.GetState() return state end
+			action.OnPress = function()
+				if state then callback() else Mod.notify(titleText, "Сначала включите функцию", "info") end
+			end
+			button.MouseButton1Click:Connect(function()
+				if State.listeningFeature == action then Mod.stopKeybindListening(); return end
+				Mod.stopKeybindListening()
+				State.listeningFeature = action
+				action.SetListening(true)
+				Mod.notify(actionTitle, "Нажмите клавишу (Esc — сброс)", "info")
+			end)
+			State.featureRegistry[actionId] = action
+			refresh()
+			recalcHeight()
 		end
 
 		function api.SetCompact(flag)
@@ -4603,7 +4938,7 @@ do
 end
 
 -- 6. Наполнение вкладок Комбат, Визуалы и Плагины
-do
+if Mode == "Kit" then
 	-- Комбат
 	local attackCard = Mod.createFeatureCard(UI.Pages.Combat, "attack", "Атака", Settings.AttackEnabled, 1, function(en)
 		Settings.AttackEnabled = en
@@ -4618,6 +4953,9 @@ do
 	attackCard.AddSlider("distance", "Дистанция", Settings.MinDistance, Settings.MaxDistance, Settings.Distance, 1,
 		function(v) return string.format("%d", v) end,
 		function(v) Settings.Distance = v end)
+	attackCard.AddSlider("pursuitSpeed", "Скорость преследования", 8, 50, Settings.PursuitSpeed, 1,
+		function(v) return string.format("%d", v) end,
+		function(v) Settings.PursuitSpeed = v end)
 	attackCard.AddSlider("targetWait", "Ожидание цели", Settings.MinTargetWait, Settings.MaxTargetWait, Settings.TargetWait, 1,
 		function(v) return string.format("%d сек", v) end,
 		function(v) Settings.TargetWait = v end)
@@ -4684,6 +5022,47 @@ do
 	totemCard.AddSlider("totemCooldown", "Перезарядка", 0, 120, Settings.AutoTotemCooldown, 1,
 		function(v) return string.format("%d сек", v) end, function(v) Settings.AutoTotemCooldown = v end)
 	totemCard.AddNote("Ищет Totem of Undying в Backpack и персонаже; затем возвращает предыдущий предмет.")
+	local elytraCard = Mod.createFeatureCard(UI.Pages.Combat, "elytraSwap", "Элитра свап", false, 8, function(en)
+		Settings.ElytraSwapEnabled = en
+	end)
+	local function useElytraItem(query)
+		if State.isElytraAction or State.isClickPearl or State.isAttacking or State.isAutoEating or State.isAutoTotem or State.isHoldingRMB then
+			Mod.notify("Элитра свап", "Другое действие уже выполняется", "info")
+			return
+		end
+		local char = LocalPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then return end
+		local previous = char:FindFirstChildOfClass("Tool")
+		State.isElytraAction = true
+		task.spawn(function()
+			local ok, err = pcall(function()
+				if not Mod.equipItemByName(query) then Mod.notify("Элитра свап", query .. " не найден", "info"); return end
+				if State.isDestroyed or not Settings.ElytraSwapEnabled or LocalPlayer.Character ~= char or hum.Health <= 0 then return end
+				Mod.clickRMB(0.05)
+				if query == "Elytra Wings" or query == "Netherite Chestplate" then State.elytraLastUsed = query end
+			end)
+			local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+			if not State.isDestroyed and LocalPlayer.Character == char and hum.Parent and hum.Health > 0 then
+				if previous and (previous.Parent == bp or previous.Parent == char) then pcall(function() hum:EquipTool(previous) end)
+				elseif not previous then pcall(function() hum:UnequipTools() end) end
+			end
+			State.isElytraAction = false
+			if not ok and not State.isDestroyed then Mod.addLog("Элитра свап", tostring(err), "off") end
+		end)
+	end
+	elytraCard.AddActionBind("elytraChange", "Поменять элитру / нагрудник", function()
+		local wings = Mod.findToolByName("Elytra Wings")
+		local chest = Mod.findToolByName("Netherite Chestplate")
+		local nextItem
+		if State.elytraLastUsed == "Elytra Wings" then nextItem = chest and "Netherite Chestplate" or nil
+		elseif State.elytraLastUsed == "Netherite Chestplate" then nextItem = wings and "Elytra Wings" or nil
+		else nextItem = wings and "Elytra Wings" or (chest and "Netherite Chestplate" or nil) end
+		if not nextItem then Mod.notify("Элитра свап", "Нужный предмет не найден в Backpack", "info"); return end
+		useElytraItem(nextItem)
+	end)
+	elytraCard.AddActionBind("elytraFirework", "Фейерверк", function() useElytraItem("Firework Rocket") end)
+	elytraCard.AddNote("Первый обмен выбирает элитру, затем предметы чередуются; фактическая броня зависит от игры.")
 	local aiCard = Mod.createFeatureCard(UI.Pages.Combat, "aiAttack", "Бета · ИИ атака", false, 7, function(en)
 		local ids = { "attack", "autoMace", "autoCrystal", "waitAndJump", "autoEat", "autoTotem" }
 		if en then
@@ -4808,6 +5187,37 @@ do
 		Mod.setFreecam(en)
 	end)
 	freecamCard.AddNote("Закройте меню: мышь — обзор, WASD — движение, Q/E — вниз/вверх, Shift — быстрее.")
+	local pearlCard = Mod.createFeatureCard(UI.Pages.Plugins, "clickPearl", "Click Pearl", false, 2, function() end)
+	pearlCard.HideCheckbox()
+	pearlCard.AddNote("По бинду берёт Ender Pearl, нажимает ПКМ и сразу возвращает прежний предмет.")
+	pearlCard.OnPress = function()
+		if State.isClickPearl or State.isElytraAction or State.isAttacking or State.isAutoEating or State.isAutoTotem or State.isHoldingRMB then return end
+		local char = LocalPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then return end
+		local previous = char:FindFirstChildOfClass("Tool")
+		State.isClickPearl = true
+		task.spawn(function()
+			local ok, err = pcall(function()
+				if not Mod.equipItemByName("Ender Pearl") then
+					Mod.notify("Click Pearl", "Ender Pearl не найден", "info")
+					return
+				end
+				if State.isDestroyed or LocalPlayer.Character ~= char or hum.Health <= 0 then return end
+				Mod.clickRMB(0.05)
+			end)
+			local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+			if not State.isDestroyed and LocalPlayer.Character == char and hum.Parent and hum.Health > 0 then
+				if previous and (previous.Parent == bp or previous.Parent == char) then
+					pcall(function() hum:EquipTool(previous) end)
+				elseif not previous then
+					pcall(function() hum:UnequipTools() end)
+				end
+			end
+			State.isClickPearl = false
+			if not ok and not State.isDestroyed then Mod.addLog("Click Pearl", tostring(err), "off") end
+		end)
+	end
 	local friendCard = Mod.createFeatureCard(UI.Pages.Plugins, "clickFriend", "Click Friend", false, 1, function() end)
 	friendCard.HideCheckbox()
 	friendCard.OnPress = function()
@@ -4893,10 +5303,372 @@ do
 	Mod.refreshFriendList()
 end
 
+-- MM2: локальное определение видимых клиенту предметов и подсветка.
+if Mode == "MM2" then
+	State.mm2Highlights = {}
+	function Mod.clearMM2Highlights()
+		for player, highlight in pairs(State.mm2Highlights) do
+			highlight:Destroy()
+			State.mm2Highlights[player] = nil
+		end
+	end
+	function Mod.updateMM2Highlights()
+		if not Settings.MM2RevealEnabled or State.isDestroyed then return end
+		local alive = {}
+		for _, player in ipairs(S.Players:GetPlayers()) do
+			if player ~= LocalPlayer then
+				local char = player.Character
+				if char and char.Parent then
+					alive[player] = true
+					local highlight = State.mm2Highlights[player]
+					if not highlight or not highlight.Parent or highlight.Adornee ~= char then
+						if highlight then highlight:Destroy() end
+						highlight = Instance.new("Highlight")
+						highlight.Name = "RoblavanMM2Reveal"
+						highlight.Adornee = char
+						highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						highlight.FillTransparency = 0.55
+						highlight.OutlineTransparency = 0.05
+						highlight.Parent = UI.ScreenGui
+						State.mm2Highlights[player] = highlight
+					end
+					local backpack = player:FindFirstChildOfClass("Backpack")
+					local knife = (backpack and backpack:FindFirstChild("Knife")) or char:FindFirstChild("Knife")
+					local gun = (backpack and backpack:FindFirstChild("Gun")) or char:FindFirstChild("Gun")
+					local color = knife and Color3.fromRGB(245, 65, 75) or (gun and Color3.fromRGB(70, 145, 255) or Color3.fromRGB(80, 225, 120))
+					highlight.FillColor, highlight.OutlineColor = color, color
+				end
+			end
+		end
+		for player, highlight in pairs(State.mm2Highlights) do
+			if not alive[player] then highlight:Destroy(); State.mm2Highlights[player] = nil end
+		end
+	end
+	local reveal = Mod.createFeatureCard(UI.Pages.Visuals, "mm2Reveal", "Знать всех", false, 1, function(en)
+		Settings.MM2RevealEnabled = en
+		if en then Mod.updateMM2Highlights() else Mod.clearMM2Highlights() end
+	end)
+	reveal.AddNote("Подсветка сквозь стены: Knife — красный, Gun — синий, остальные — зелёный. Видны только предметы, доступные клиенту.")
+	local infoHud = Mod.createFeatureCard(UI.Pages.Visuals, "infoHud", "HUD", false, 2, function(en)
+		Settings.InfoHudEnabled = en
+		if UI.InfoHud then UI.InfoHud.Visible = en end
+		if UI.TpsHud then UI.TpsHud.Visible = en end
+		if UI.KeybindHud then UI.KeybindHud.Visible = en end
+	end)
+	infoHud.AddNote("Координаты, профиль, FPS, пинг, TPS и назначенные клавиши.")
+	local kill = Mod.createFeatureCard(UI.Pages.Murder, "mm2KillAll", "Убить всех", false, 1, function() end)
+	kill.HideCheckbox()
+	kill.AddNote("Нажмите бинд: игроки временно перемещаются к вам без кликов мыши.")
+	kill.OnPress = function()
+		if State.mm2KillRunning then return end
+		State.mm2KillRunning = true
+		task.spawn(function()
+			local ok, err = pcall(function()
+				local char = LocalPlayer.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if not root then return end
+				local untilTime = os.clock() + 1.35
+				local moving = true
+				task.spawn(function()
+					while moving and not State.isDestroyed and root.Parent and os.clock() < untilTime do
+						for _, player in ipairs(S.Players:GetPlayers()) do
+							if player ~= LocalPlayer and player.Character then
+								local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+								local hum = player.Character:FindFirstChildOfClass("Humanoid")
+								if targetRoot and hum and hum.Health > 0 then
+									targetRoot.CFrame = root.CFrame * CFrame.new(0, 0, -3)
+								end
+							end
+						end
+						S.Run.Heartbeat:Wait()
+					end
+				end)
+				S.Run.Heartbeat:Wait()
+				task.wait(1)
+				moving = false
+			end)
+			State.mm2KillRunning = false
+			if not ok and not State.isDestroyed then Mod.notify("Убить всех", tostring(err), "info") end
+		end)
+	end
+	local pickup = Mod.createFeatureCard(UI.Pages.Innocent, "mm2PickupGun", "Подобрать пистолет", false, 2, function() end)
+	pickup.HideCheckbox()
+	pickup.AddNote("Ищет GunDrop в Workspace: сначала пытается переместить его к вам, затем при необходимости телепортируется к нему и обратно.")
+	pickup.OnPress = function()
+		if State.mm2PickupRunning then return end
+		State.mm2PickupRunning = true
+		task.spawn(function()
+			local ok, err = pcall(function()
+				local bank = workspace:FindFirstChild("Bank2", true)
+				local workplace = workspace:FindFirstChild("Workplace", true)
+				local house = workspace:FindFirstChild("House2", true)
+				local gun = (bank and bank:FindFirstChild("GunDrop", true))
+					or (workplace and workplace:FindFirstChild("GunDrop", true))
+					or (house and house:FindFirstChild("GunDrop", true))
+					or workspace:FindFirstChild("GunDrop", true)
+				local char = LocalPlayer.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if not gun or not root then Mod.notify("Пистолет", "GunDrop в Workspace не найден", "info"); return end
+				local part = gun:IsA("BasePart") and gun or gun:FindFirstChildWhichIsA("BasePart", true)
+				if not part then Mod.notify("Пистолет", "У GunDrop нет детали", "info"); return end
+				local gunPosition = part.Position
+				pcall(function()
+					if gun:IsA("Model") then gun:PivotTo(root.CFrame) else part.CFrame = root.CFrame end
+				end)
+				task.wait(1)
+				if State.isDestroyed or LocalPlayer.Character ~= char or not root.Parent then return end
+				local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+				if (bp and bp:FindFirstChild("Gun")) or char:FindFirstChild("Gun") or not gun:IsDescendantOf(workspace) then return end
+				local saved = root.CFrame
+				local destination = part.Parent and part.Position or gunPosition
+				root.CFrame = CFrame.new(destination + Vector3.new(0, 2, 0)) * (saved - saved.Position)
+				task.wait(0.3)
+				if not State.isDestroyed and LocalPlayer.Character == char and root.Parent then root.CFrame = saved end
+			end)
+			State.mm2PickupRunning = false
+			if not ok and not State.isDestroyed then Mod.notify("Пистолет", tostring(err), "info") end
+		end)
+	end
+	function Mod.restoreCoinCollisions()
+		local saved = State.coinCollisions
+		State.coinCollisions = nil
+		if saved then
+			for part, canCollide in pairs(saved) do
+				if part.Parent then part.CanCollide = canCollide end
+			end
+		end
+	end
+	local coinCard = Mod.createFeatureCard(UI.Pages.Innocent, "mm2Coins", "Авто фарм монет", false, 1, function(en)
+		State.mm2CoinsEnabled = en
+		State.mm2CoinsGeneration = (State.mm2CoinsGeneration or 0) + 1
+		if not en then Mod.restoreCoinCollisions(); return end
+		local generation = State.mm2CoinsGeneration
+		task.spawn(function()
+			local attempted = {}
+			while State.mm2CoinsEnabled and State.mm2CoinsGeneration == generation and not State.isDestroyed do
+				local char = LocalPlayer.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local coin, part, nearest = nil, nil, math.huge
+				if root and hum and hum.Health > 0 then
+					for _, obj in ipairs(workspace:GetDescendants()) do
+						if obj.Name == "Coin_Server" and (not attempted[obj] or os.clock() - attempted[obj] > 5) then
+							local p = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+							if p then
+								local distance = (p.Position - root.Position).Magnitude
+								if distance < nearest then coin, part, nearest = obj, p, distance end
+							end
+						end
+					end
+				end
+				if coin and part and root then
+					attempted[coin] = os.clock()
+					local original = part.Position
+					pcall(function()
+						if coin:IsA("Model") then coin:PivotTo(root.CFrame) else part.CFrame = root.CFrame end
+					end)
+					task.wait(0.3)
+					if State.mm2CoinsEnabled and State.mm2CoinsGeneration == generation and not State.isDestroyed and LocalPlayer.Character == char and root.Parent and coin:IsDescendantOf(workspace) then
+						local pos = part.Parent and part.Position or original
+						-- Локальное перемещение не доказывает подбор: возвращаемся к исходной точке монеты.
+						if (pos - root.Position).Magnitude < 3 then pos = original end
+						local destination = pos + Vector3.new(0, 1.5, 0)
+						local deadline = os.clock() + 8
+						Mod.restoreCoinCollisions()
+						local saved = {}
+						State.coinCollisions = saved
+						while State.mm2CoinsEnabled and State.mm2CoinsGeneration == generation and not State.isDestroyed and LocalPlayer.Character == char and root.Parent and hum.Health > 0 and coin:IsDescendantOf(workspace) and os.clock() < deadline do
+							for _, bodyPart in ipairs(char:GetDescendants()) do
+								if bodyPart:IsA("BasePart") then
+									if saved[bodyPart] == nil then saved[bodyPart] = bodyPart.CanCollide end
+									bodyPart.CanCollide = false
+								end
+							end
+							local delta = destination - root.Position
+							if delta.Magnitude < 1 then break end
+							local dt = S.Run.Heartbeat:Wait()
+							if not State.mm2CoinsEnabled or State.mm2CoinsGeneration ~= generation or State.isDestroyed or LocalPlayer.Character ~= char or not root.Parent then break end
+							local step = math.min(delta.Magnitude, Settings.CoinFarmSpeed * math.min(dt, 0.1))
+							root.CFrame = root.CFrame + delta.Unit * step
+							root.AssemblyLinearVelocity = Vector3.zero
+						end
+						if State.coinCollisions == saved then Mod.restoreCoinCollisions() end
+					end
+				else
+					task.wait(1)
+				end
+				for obj, time in pairs(attempted) do if not obj.Parent or os.clock() - time > 10 then attempted[obj] = nil end end
+				if coin then task.wait(0.1) end
+			end
+		end)
+	end)
+	coinCard.AddNote("Ищет Coin_Server: сначала перемещает монету к вам, затем плавно перемещается к ней.")
+	coinCard.AddSlider("mm2CoinSpeed", "Скорость перемещения", 5, 100, Settings.CoinFarmSpeed, 1,
+		function(v) return string.format("%d", v) end,
+		function(v) Settings.CoinFarmSpeed = v end)
+	local selectedPlayer
+	function Mod.stopMM2Space()
+		local session = State.mm2SpaceSession
+		State.mm2SpaceSession = nil
+		if not session then return end
+		if session.bodyVelocity then session.bodyVelocity:Destroy() end
+		if session.humanoid and session.humanoid.Parent then
+			pcall(function() session.humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, session.seatedEnabled) end)
+			session.humanoid.AutoRotate = session.autoRotate
+			session.humanoid.PlatformStand = session.platformStand
+			if not session.platformStand and session.humanoid.Health > 0 then
+				pcall(function() session.humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+			end
+		end
+		if session.root and session.root.Parent and LocalPlayer.Character == session.character then
+			session.root.AssemblyAngularVelocity = Vector3.zero
+			session.root.AssemblyLinearVelocity = Vector3.zero
+			session.root.CFrame = session.origin
+		end
+	end
+	local spaceCard = Mod.createFeatureCard(UI.Pages.Innocent, "mm2Space", "Отправить игрока в космос", false, 3, function(en)
+		if not en then Mod.stopMM2Space(); return end
+		local character = LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not selectedPlayer or not selectedPlayer.Parent or not root or not humanoid then
+			Mod.notify("Космос", "Выберите игрока и дождитесь персонажа", "info")
+			task.defer(function() State.featureRegistry.mm2Space.SetState(false, false) end)
+			return
+		end
+		local session = { root = root, character = character, origin = root.CFrame, target = selectedPlayer, started = os.clock(), humanoid = humanoid, autoRotate = humanoid.AutoRotate, platformStand = humanoid.PlatformStand, seatedEnabled = humanoid:GetStateEnabled(Enum.HumanoidStateType.Seated) }
+		humanoid.AutoRotate = false
+		pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, false) end)
+		local velocity = Instance.new("BodyVelocity")
+		velocity.Velocity = Vector3.zero
+		velocity.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+		velocity.Parent = root
+		session.bodyVelocity = velocity
+		State.mm2SpaceSession = session
+		task.spawn(function()
+			while State.mm2SpaceSession == session and not State.isDestroyed do
+				local targetChar = session.target.Parent and session.target.Character
+				local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+				local hum = character:FindFirstChildOfClass("Humanoid")
+				if LocalPlayer.Character ~= character or not root.Parent or not hum or hum.Health <= 0 or not session.target.Parent then break end
+				S.Run.Heartbeat:Wait()
+				if State.mm2SpaceSession ~= session or not root.Parent then break end
+				if targetRoot and targetRoot.Parent then
+					session.angle = ((session.angle or 0) + 100) % 360
+					session.step = ((session.step or 0) % 6) + 1
+					local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
+					local speed = targetRoot.Velocity.Magnitude
+					local lead = targetHum and targetHum.MoveDirection or Vector3.zero
+					local offset, rotation
+					if speed < 50 then
+						local side = session.step % 2 == 1 and 1.5 or -1.5
+						offset = Vector3.new(0, side, 0) + lead * (session.step <= 4 and speed / 1.25 or 1)
+						rotation = math.rad(session.angle)
+					else
+						local step = session.step
+						local walk = targetHum and targetHum.WalkSpeed or 16
+						offset = step == 1 and Vector3.new(0, 1.5, walk)
+							or step == 2 and Vector3.new(0, -1.5, -walk)
+							or step == 3 and Vector3.new(0, 1.5, walk)
+							or Vector3.new(0, -1.5, 0)
+						if step == 1 or step == 3 or step == 4 or step == 6 then rotation = math.rad(90) else rotation = 0 end
+					end
+					local destination = CFrame.new(targetRoot.Position + offset) * CFrame.Angles(rotation, 0, 0)
+					root.CFrame = destination
+					if character.PrimaryPart then character:SetPrimaryPartCFrame(destination) end
+					root.Velocity = Vector3.new(9e7, 9e8, 9e7)
+					root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
+				end
+			end
+			if State.mm2SpaceSession == session then
+				local feature = State.featureRegistry.mm2Space
+				if feature then feature.SetState(false, false) else Mod.stopMM2Space() end
+			end
+		end)
+	end)
+	spaceCard.AddNote("Выберите игрока: вращение и телепортация к нему до отключения. После отключения — возврат.")
+	local playerList = spaceCard.AddContainer()
+	local function refreshSpacePlayers()
+		for _, child in ipairs(playerList:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+		local order = 0
+		for _, player in ipairs(S.Players:GetPlayers()) do
+			if player ~= LocalPlayer then
+				order += 1
+				local b = Instance.new("TextButton")
+				b.Size = UDim2.new(1, 0, 0, 28)
+				b.BackgroundColor3 = player == selectedPlayer and THEME.AccentSoft or THEME.PillBg
+				b.BorderSizePixel = 0
+				b.Text = player.Name
+				b.TextColor3 = THEME.TextPrimary
+				b.Font = Enum.Font.GothamMedium
+				b.TextSize = 12
+				b.LayoutOrder = order
+				b.ZIndex = 25
+				b.Parent = playerList
+				addCorner(b, UDim.new(0, 6))
+				b.MouseButton1Click:Connect(function()
+					if State.mm2SpaceSession then Mod.notify("Космос", "Сначала выключите функцию", "info"); return end
+					selectedPlayer = player
+					refreshSpacePlayers()
+				end)
+			end
+		end
+	end
+	trackConn(S.Players.PlayerAdded:Connect(refreshSpacePlayers))
+	trackConn(S.Players.PlayerRemoving:Connect(function(player)
+		if selectedPlayer == player then selectedPlayer = nil end
+		task.defer(refreshSpacePlayers)
+	end))
+	refreshSpacePlayers()
+	local sheriff = Mod.createFeatureCard(UI.Pages.Sheriff, "mm2SheriffKill", "Убить мардера", false, 1, function() end)
+	sheriff.HideCheckbox()
+	sheriff.AddNote("По бинду удерживает игрока с Knife перед вами во время кликов и ещё секунду.")
+	sheriff.OnPress = function()
+		if State.mm2SheriffRunning then return end
+		local char = LocalPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		for _, player in ipairs(S.Players:GetPlayers()) do
+			if player ~= LocalPlayer and player.Character then
+				local target = player.Character
+				local backpack = player:FindFirstChildOfClass("Backpack")
+				local knife = target:FindFirstChild("Knife") or (backpack and backpack:FindFirstChild("Knife"))
+				local targetRoot = target:FindFirstChild("HumanoidRootPart")
+				local humanoid = target:FindFirstChildOfClass("Humanoid")
+				if knife and targetRoot and humanoid and humanoid.Health > 0 then
+					State.mm2SheriffRunning = true
+					Mod.notify("Шериф", "Найден: " .. player.Name, "info")
+					task.spawn(function()
+						local moving = true
+						local deadline = os.clock() + 1.35
+						task.spawn(function()
+							while moving and not State.isDestroyed and LocalPlayer.Character == char and root.Parent and targetRoot.Parent and humanoid.Health > 0 and os.clock() < deadline do
+								pcall(function() targetRoot.CFrame = root.CFrame * CFrame.new(0, 0, -6) end)
+								S.Run.Heartbeat:Wait()
+							end
+						end)
+						local ok, err = pcall(function()
+							S.Run.Heartbeat:Wait()
+							Mod.pressLMB(0.05)
+							Mod.clickRMB(0.05)
+							task.wait(1)
+						end)
+						moving = false
+						State.mm2SheriffRunning = false
+						if not ok and not State.isDestroyed then Mod.notify("Шериф", tostring(err), "info") end
+					end)
+					return
+				end
+			end
+		end
+		Mod.notify("Шериф", "Игрок с Knife не найден", "info")
+	end
+end
+
 -- Конфиги: файловое хранилище при наличии API среды, иначе память сессии.
 do
 	local http = game:GetService("HttpService")
-	local folder = "RoblavanConfigs"
+	local folder = Mode == "MM2" and "RoblavanMM2Configs" or "RoblavanConfigs"
 	local memory = {}
 	local selected = nil
 	local disk = type(writefile) == "function" and type(readfile) == "function"
@@ -4996,7 +5768,7 @@ do
 		for id, control in pairs(State.configControls) do data.controls[id] = control.get() end
 		for id, feature in pairs(State.featureRegistry) do
 			local key = feature.GetKeybind()
-			data.features[id] = { enabled = feature.GetState(), key = key and key.Name or "" }
+			data.features[id] = { enabled = feature.GetState(), key = key and key.Name or "", keyType = key and key.EnumType == Enum.UserInputType and "mouse" or "keyboard" }
 		end
 		local ok, err = pcall(function()
 			local encoded = http:JSONEncode(data)
@@ -5023,7 +5795,10 @@ do
 				if feature and type(value) == "table" then
 					local key
 					if type(value.key) == "string" and value.key ~= "" then
-						pcall(function() key = Enum.KeyCode[value.key] end)
+						pcall(function()
+							if value.keyType == "mouse" and value.key == "MouseButton3" then key = Enum.UserInputType.MouseButton3
+							else key = Enum.KeyCode[value.key] end
+						end)
 					end
 					feature.SetKeybind(key ~= Enum.KeyCode.Unknown and key or nil)
 					if type(value.enabled) == "boolean" and not feature.OnPress then feature.SetState(value.enabled, false) end
@@ -5127,7 +5902,7 @@ do
 	hLbl.Size = UDim2.new(1, -32, 0, HEADER_HEIGHT)
 	hLbl.Position = UDim2.new(0, 16, 0, 0)
 	hLbl.BackgroundTransparency = 1
-	hLbl.Text = "roblavan • Система"
+	hLbl.Text = "Roblavan HUB • Система"
 	hLbl.TextColor3 = THEME.TextPrimary
 	hLbl.Font = Enum.Font.GothamMedium
 	hLbl.TextSize = 15
@@ -5434,6 +6209,10 @@ do
 	skyAuto.Parent = skyPalette
 	skyAuto.MouseButton1Click:Connect(function() setSkyColor("auto") end)
 	State.configControls["skyColor"] = { get = function() return skyValue end, set = setSkyColor }
+	if Mode == "MM2" then
+		skyPalette.Visible = false
+		State.configControls["skyColor"] = nil
+	end
 
 	-- Общий выбор цвета: оттенок и насыщенность в круге, яркость отдельно.
 	do
@@ -5602,7 +6381,7 @@ do
 	shutCard.Size = UDim2.fromOffset(CARD_WIDTH, 152)
 	shutCard.BackgroundColor3 = THEME.CardBg
 	shutCard.BorderSizePixel = 0
-	shutCard.LayoutOrder = 3
+	shutCard.LayoutOrder = 1000000
 	shutCard.ZIndex = 22
 	shutCard.Parent = UI.Pages.Settings
 	addCorner(shutCard, UDim.new(0, 11))
@@ -5733,12 +6512,15 @@ do
 	lLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	lLayout.Parent = lScroll
 
-	Mod.addLog("roblavan", "Меню успешно загружено (RightShift)", "info")
+	Mod.addLog("Roblavan HUB", "Меню успешно загружено (RightShift)", "info")
 end
 
 -- === ПОЛНАЯ ОЧИСТКА И ЗАВЕРШЕНИЕ РАБОТЫ ===
 function Mod.shutdown()
 	if State.isDestroyed then return end
+	if Mod.restoreCoinCollisions then Mod.restoreCoinCollisions() end
+	if Mod.stopMM2Space then Mod.stopMM2Space() end
+	if Mod.clearMM2Highlights then Mod.clearMM2Highlights() end
 	Mod.clearHpTags()
 	Mod.releaseCrystalFreeze()
 	Mod.clearChineseHats()
@@ -5843,7 +6625,23 @@ S.Run:BindToRenderStep("RoblavanCursorUnlock", Enum.RenderPriority.Last.Value, f
 		if root and hum and hum.Health > 0 and target and target:IsA("BasePart") then
 			local offset = target.Position - root.Position
 			local horizontal = Vector3.new(offset.X, 0, offset.Z)
-			if horizontal.Magnitude > 0.1 then hum:Move(horizontal.Unit, false) end
+			if horizontal.Magnitude > 0.1 then
+				hum:Move(horizontal.Unit, false)
+				local now = os.clock()
+				if not State.pursuitProgressPosition then
+					State.pursuitProgressPosition = root.Position
+					State.pursuitProgressTime = now
+				elseif now - State.pursuitProgressTime >= 0.8 then
+					local moved = root.Position - State.pursuitProgressPosition
+					local distance = Vector3.new(moved.X, 0, moved.Z).Magnitude
+					State.pursuitProgressPosition = root.Position
+					State.pursuitProgressTime = now
+					if distance < 1 and hum.FloorMaterial ~= Enum.Material.Air and now - (State.lastObstacleJump or 0) >= 1.2 and not State.isAttacking then
+						State.lastObstacleJump = now
+						Mod.jumpForPursuit()
+					end
+				end
+			end
 		end
 	end
 end)
@@ -5882,8 +6680,13 @@ function Mod.setMenuVisible(visible, playOpenSound)
 		UI.ModalUnlocker.Visible = false
 
 		if State.savedMouseBehavior ~= nil then
-			S.UIS.MouseBehavior = State.savedMouseBehavior
-			S.UIS.MouseIconEnabled = State.savedMouseIconEnabled
+			if Mode == "MM2" then
+				S.UIS.MouseBehavior = Enum.MouseBehavior.Default
+				S.UIS.MouseIconEnabled = true
+			else
+				S.UIS.MouseBehavior = State.savedMouseBehavior
+				S.UIS.MouseIconEnabled = State.savedMouseIconEnabled
+			end
 			State.savedMouseBehavior = nil
 			State.savedMouseIconEnabled = nil
 		end
@@ -5901,6 +6704,128 @@ function Mod.setMenuVisible(visible, playOpenSound)
 			end
 		end)
 	end
+end
+
+-- Перевод текстов интерфейса. Исходные строки остаются русскими для обратного переключения.
+do
+	local translations = {
+		["Атака"] = "Attack", ["Авто булава"] = "Auto Mace", ["Авто кристаллы"] = "Auto Crystals",
+		["Ждать и прыгнуть"] = "Wait and Jump", ["Авто поедание"] = "Auto Eat", ["Авто тотем"] = "Auto Totem",
+		["Бета · ИИ атака"] = "Beta · AI Attack", ["Элитра свап"] = "Elytra Swap",
+		["Поменять элитру / нагрудник"] = "Swap elytra / chestplate", ["Фейерверк"] = "Firework",
+		["Дистанция"] = "Distance", ["Дистанция запуска"] = "Trigger distance", ["Дистанция удара"] = "Strike distance",
+		["Скорость преследования"] = "Pursuit speed", ["Ожидание цели"] = "Target wait", ["Ван шот"] = "One shot",
+		["Высота телепорта"] = "Teleport height", ["Ожидание прыжка"] = "Jump delay", ["Порог HP"] = "HP threshold",
+		["Время в руках"] = "Hold duration", ["Перезарядка"] = "Cooldown", ["Дистанция установки"] = "Placement distance",
+		["Отойти для установки"] = "Replacement distance", ["Где лежит ваша еда в слоте?"] = "Food slot",
+		["Не пытаться наводиться через стены"] = "Do not aim through walls", ["Китайская шляпа"] = "Conical hat",
+		["Частицы"] = "Particles", ["Размер частиц"] = "Particle size", ["Анимированное небо"] = "Animated sky",
+		["Скорость неба"] = "Sky speed", ["Частицы в мире"] = "World particles", ["Количество"] = "Count",
+		["Размер"] = "Size", ["Скорость"] = "Speed", ["Звёзды"] = "Stars", ["Кружки"] = "Circles",
+		["Кольца"] = "Rings", ["Ромбы"] = "Diamonds", ["Искры"] = "Sparks", ["Сердечки"] = "Hearts", ["Снежинки"] = "Snowflakes",
+		["Частицы курсора в меню"] = "Menu cursor particles", ["Фон меню"] = "Menu background", ["Точки"] = "Dots", ["Снег"] = "Snow", ["Космос"] = "Space",
+		["Основной цвет"] = "Accent color", ["Цвет анимированного неба"] = "Animated sky color", ["Применить"] = "Apply",
+		["Выбрать из круга цветов"] = "Choose from color wheel", ["Выбор цвета"] = "Choose color", ["Автоматическая смена цветов"] = "Automatic colors",
+		["Громкость звуков"] = "Sound volume", ["Завершение работы"] = "Shutdown", ["Завершить работу"] = "Shut down",
+		["Вы точно хотите выйти?"] = "Are you sure you want to exit?", ["Отмена"] = "Cancel", ["Да"] = "Yes", ["Нет"] = "No",
+		["Логи событий"] = "Event log", ["Очистить"] = "Clear", ["Конфиги"] = "Configs", ["Сохранить"] = "Save", ["Загрузить"] = "Load", ["Обновить"] = "Refresh",
+		["Мардер"] = "Murderer", ["Мирный"] = "Innocent", ["Шериф"] = "Sheriff", ["Комбат"] = "Combat", ["Визуалы"] = "Visuals", ["Плагины"] = "Plugins", ["Логи"] = "Logs", ["Настройки"] = "Settings",
+		["Знать всех"] = "Reveal players", ["Убить всех"] = "Kill all", ["Убить мардера"] = "Kill murderer",
+		["Подобрать пистолет"] = "Pick up gun", ["Авто фарм монет"] = "Auto coin farm", ["Скорость перемещения"] = "Movement speed", ["Отправить игрока в космос"] = "Launch player",
+		["Горячие клавиши"] = "Keybinds", ["Нет назначенных клавиш"] = "No keybinds assigned", ["Нет цели"] = "No target",
+		["Список друзей пуст"] = "Friends list is empty", ["Функция активирована"] = "Feature enabled", ["Функция выключена"] = "Feature disabled",
+		["Включено"] = "Enabled", ["Выключено"] = "Disabled", ["Сначала включите функцию"] = "Enable the feature first",
+		["Открыть / закрыть меню: RightShift"] = "Open / close menu: RightShift", ["Roblavan HUB • Система"] = "Roblavan HUB • System",
+		["Одновременно выбран только один эффект."] = "Only one background can be selected.",
+		["Выключает все функции, возвращает небо, предмет и курсор, полностью удаляет скрипт."] = "Disables all features, restores the sky, item and cursor, and removes the script.",
+		["Все функции будут отключены, эффекты и небо восстановлены, а скрипт полностью удалит себя."] = "All features will be disabled, effects and sky restored, and the script removed.",
+		["По бинду берёт Ender Pearl, нажимает ПКМ и сразу возвращает прежний предмет."] = "Equips Ender Pearl, uses right click and restores the previous item.",
+		["Показывает здоровье над другими игроками; видно только вам."] = "Shows other players' health above them, visible only to you.",
+		["Координаты, профиль, FPS, пинг, TPS и назначенные клавиши."] = "Coordinates, profile, FPS, ping, TPS and assigned keys.",
+		["Перетаскиваемый виджет с аватаркой, никнеймом, полосой здоровья и процентами цели."] = "Draggable target widget with avatar, name and health.",
+		["Быстро наводится на зафиксированную цель, кликает ЛКМ и возвращает камеру. Друзья из Click Friend не трогаются."] = "Quickly aims at the locked target, left-clicks, and restores the camera. Click Friend players are excluded.",
+		["Обычный режим: Wind Charge вниз -> Breach Mace. Ван шот: ты телепортируешься на X/Z координаты цели (высота остаётся твоя + высота телепорта), падаешь и бьёшь Breach Mace. После приземления координаты снова обычные."] = "Normal: use Wind Charge downward, then Breach Mace. One shot: teleport above the target and strike while falling.",
+		["Ставит атаку на паузу во время прыжка и бьёт в момент приземления."] = "Pauses the attack during a jump and strikes near landing.",
+		["Нужны Obsidian и End Crystal. Ставит их перед вами без цели атаки."] = "Requires Obsidian and End Crystal. Places them ahead without an attack target.",
+		["Ищет Totem of Undying в Backpack и персонаже; затем возвращает предыдущий предмет."] = "Finds Totem of Undying in the Backpack or character, then restores the previous item.",
+		["Первый обмен выбирает элитру, затем предметы чередуются; фактическая броня зависит от игры."] = "The first swap selects elytra, then items alternate; actual armor state depends on the game.",
+		["Правила: при высоком HP цели и наличии ресурсов — булава или кристалл, иначе критический удар. Прежние функции восстановятся при отключении."] = "Uses rules based on target health and available resources to choose a mace, crystal, or critical hit. Previous features are restored when disabled.",
+		["Координаты, профиль, пинг и серверный TPS (если доступен)."] = "Coordinates, profile, ping, and server TPS when available.",
+		["Шляпы для вас и игроков из Click Friend. Видны только на вашем клиенте."] = "Hats for you and Click Friend players. Visible only to you.",
+		["Отдельные светящиеся частицы следуют за курсором, пока меню открыто."] = "Glowing particles follow the cursor while the menu is open.",
+		["Звёзды, кружки и другие фигуры летают в воздухе вокруг вас. Отметьте одну или несколько форм:"] = "Stars, circles, and other shapes float around you. Select one or more shapes:",
+		["Локально закрепляет персонажа, камера остаётся под управлением. Это не изменение сетевого пинга."] = "Locally freezes the character while leaving the camera controllable. This does not change network ping.",
+		["Закройте меню: мышь — обзор, WASD — движение, Q/E — вниз/вверх, Shift — быстрее."] = "Close the menu: mouse to look, WASD to move, Q/E for down/up, Shift for faster movement.",
+		["Назначьте клавишу, наведите камеру или мышь на игрока и нажмите её — игрок станет другом. Повторное нажатие на него убирает из друзей. Друзья исключены из атаки, булавы, HP-виджета и частиц."] = "Assign a key and aim at a player to add or remove them. Friends are excluded from attacks and target effects.",
+		["Подсветка сквозь стены: Knife — красный, Gun — синий, остальные — зелёный. Видны только предметы, доступные клиенту."] = "Highlights through walls: Knife red, Gun blue, others green. Only client-visible items can be detected.",
+		["Нажмите бинд: игроки временно перемещаются к вам без кликов мыши."] = "Press the keybind to temporarily move players near you without mouse clicks.",
+		["Ищет GunDrop в Workspace: сначала пытается переместить его к вам, затем при необходимости телепортируется к нему и обратно."] = "Finds GunDrop in Workspace, tries to move it to you, then teleports to it and back if needed.",
+		["Ищет Coin_Server: сначала перемещает монету к вам, затем плавно перемещается к ней."] = "Finds Coin_Server, first moving the coin to you, then moving smoothly towards it.",
+		["Выберите игрока: вращение и телепортация к нему до отключения. После отключения — возврат."] = "Select a player to spin and teleport to them until disabled, then return.",
+		["По бинду удерживает игрока с Knife перед вами во время кликов и ещё секунду."] = "On keypress, holds the player with Knife in front of you during clicks and for one more second.",
+		["Нажмите клавишу (Esc — сброс)"] = "Press a key (Esc to clear)", ["Горячая клавиша сброшена"] = "Keybind cleared"
+	}
+	local language = "en"
+	local originals = setmetatable({}, { __mode = "k" })
+	local writing = false
+	local function translate(text)
+		if language ~= "en" then return text end
+		if translations[text] then return translations[text] end
+		local prefix, suffix = text:match("^(.-)(%s+%[.-%])$")
+		if prefix and translations[prefix] then return translations[prefix] .. suffix end
+		return text
+	end
+	Mod.translateText = translate
+	local function watch(obj)
+		if not (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) then return end
+		if originals[obj] then return end
+		originals[obj] = { text = obj.Text, placeholder = obj:IsA("TextBox") and obj.PlaceholderText or nil }
+		if not obj:IsA("TextBox") then
+			trackConn(obj:GetPropertyChangedSignal("Text"):Connect(function()
+				if writing or not obj.Parent then return end
+				local text = obj.Text
+				if text ~= translate(originals[obj].text) then originals[obj].text = text end
+				writing = true; obj.Text = translate(originals[obj].text); writing = false
+			end))
+		end
+		writing = true
+		if not obj:IsA("TextBox") then obj.Text = translate(originals[obj].text) end
+		writing = false
+	end
+	for _, obj in ipairs(UI.ScreenGui:GetDescendants()) do watch(obj) end
+	trackConn(UI.ScreenGui.DescendantAdded:Connect(watch))
+	local card = Instance.new("Frame")
+	card.Size = UDim2.fromOffset(316, 105)
+	card.BackgroundColor3 = THEME.CardBg
+	card.BorderSizePixel = 0
+	card.LayoutOrder = 6
+	card.ZIndex = 22
+	card.Parent = UI.Pages.Settings
+	addCorner(card, UDim.new(0, 11)); addStroke(card, THEME.CardBorder, 1, 0.08)
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -32, 0, 32); title.Position = UDim2.fromOffset(16, 6)
+	title.BackgroundTransparency = 1; title.Text = "Language / Язык"; title.TextColor3 = THEME.TextPrimary
+	title.Font = Enum.Font.GothamMedium; title.TextSize = 15; title.TextXAlignment = Enum.TextXAlignment.Left; title.ZIndex = 24; title.Parent = card
+	local buttons = {}
+	local function setLanguage(value)
+		if value ~= "en" and value ~= "ru" then return end
+		language = value
+		State.language = value
+		for obj, original in pairs(originals) do
+			if obj.Parent and not obj:IsA("TextBox") then writing = true; obj.Text = translate(original.text); writing = false end
+		end
+		for code, button in pairs(buttons) do button.BackgroundColor3 = code == value and THEME.AccentSoft or THEME.PillBg end
+	end
+	for i, entry in ipairs({ { "en", "English" }, { "ru", "Русский" } }) do
+		local b = Instance.new("TextButton")
+		b.Position = UDim2.fromOffset(16 + (i - 1) * 142, 48); b.Size = UDim2.fromOffset(132, 34)
+		b.BackgroundColor3 = THEME.PillBg; b.BorderSizePixel = 0; b.Text = entry[2]; b.TextColor3 = THEME.TextPrimary
+		b.Font = Enum.Font.GothamMedium; b.TextSize = 12; b.ZIndex = 24; b.Parent = card; addCorner(b, UDim.new(0, 6))
+		buttons[entry[1]] = b
+		b.MouseButton1Click:Connect(function() setLanguage(entry[1]) end)
+	end
+	State.configControls["language"] = { get = function() return language end, set = setLanguage }
+	setLanguage("en")
 end
 
 UI.ScreenGui.Destroying:Connect(function() Mod.shutdown() end)
@@ -5939,7 +6864,9 @@ trackConn(S.UIS.InputBegan:Connect(function(inp, gameProcessed)
 	end
 
 	if State.listeningFeature then
-		if inp.UserInputType ~= Enum.UserInputType.Keyboard or inp.KeyCode == Enum.KeyCode.Unknown then return end
+		local bind = inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode
+			or (inp.UserInputType == Enum.UserInputType.MouseButton3 and inp.UserInputType or nil)
+		if not bind or bind == Enum.KeyCode.Unknown then return end
 		local target = State.listeningFeature
 
 		if inp.KeyCode == Enum.KeyCode.Escape or inp.KeyCode == Enum.KeyCode.Backspace or inp.KeyCode == Enum.KeyCode.Delete then
@@ -5957,33 +6884,37 @@ trackConn(S.UIS.InputBegan:Connect(function(inp, gameProcessed)
 		end
 
 		for _, other in pairs(State.featureRegistry) do
-			if other ~= target and other.GetKeybind() == inp.KeyCode then
+			if other ~= target and other.GetKeybind() == bind then
 				other.SetKeybind(nil)
 			end
 		end
 
 		State.listeningFeature = nil
-		target.SetKeybind(inp.KeyCode)
-		local keyLabel = formatKeyName(inp.KeyCode)
+		target.SetKeybind(bind)
+		local keyLabel = formatKeyName(bind)
 		Mod.notify(target.Title, "Назначена клавиша: " .. keyLabel, "info")
 		Mod.addLog("Бинд", target.Title .. " -> [" .. keyLabel .. "]", "info")
 		return
 	end
 
-	if gameProcessed or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+	if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.RightShift then
+		if not S.UIS:GetFocusedTextBox() then
+			Mod.setMenuVisible(not Settings.MenuVisible, not Settings.MenuVisible)
+		end
+		return
+	end
+	if gameProcessed or S.UIS:GetFocusedTextBox() then return end
+	local bind = inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode
+		or (inp.UserInputType == Enum.UserInputType.MouseButton3 and inp.UserInputType or nil)
+	if not bind or bind == Enum.KeyCode.Unknown then return end
 
 	local slot = KEYCODE_TO_SLOT[inp.KeyCode]
 	if slot ~= nil and not State.isAutoEating and not State.isSwitchingSlot then
 		State.lastManualSlot = slot
 	end
 
-	if inp.KeyCode == Enum.KeyCode.RightShift then
-		Mod.setMenuVisible(not Settings.MenuVisible, not Settings.MenuVisible)
-		return
-	end
-
 	for _, feat in pairs(State.featureRegistry) do
-		if feat.GetKeybind() == inp.KeyCode then
+		if feat.GetKeybind() == bind then
 			if feat.OnPress then
 				feat.OnPress()
 			else
@@ -6119,6 +7050,10 @@ end))
 
 trackConn(S.Run.Heartbeat:Connect(function()
 	if State.isDestroyed then return end
+	if Mode == "MM2" and Settings.MM2RevealEnabled and os.clock() - (State.mm2LastCheck or 0) >= 1 then
+		State.mm2LastCheck = os.clock()
+		Mod.updateMM2Highlights()
+	end
 
 	Mod.updateAutoTotem()
 	Mod.updateAutoEat()
@@ -6162,7 +7097,7 @@ trackConn(S.Run.Heartbeat:Connect(function()
 	Mod.updateTargetHud(hudTarget, hudTarget and Mod.hasLineOfSight(hudTarget) or false)
 	Mod.updateParticles(activeTarget)
 
-	if State.isAttacking or State.isMacing or State.isAutoEating or State.isHoldingRMB or State.isAutoTotem or Settings.FreecamEnabled or Settings.FakePingEnabled then return end
+	if State.isAttacking or State.isMacing or State.isAutoEating or State.isHoldingRMB or State.isAutoTotem or State.isClickPearl or State.isElytraAction or Settings.FreecamEnabled or Settings.FakePingEnabled then return end
 	if Settings.AIAttackEnabled then
 		Settings.AutoMaceEnabled = false
 		Settings.AutoCrystalEnabled = false
@@ -6176,21 +7111,36 @@ trackConn(S.Run.Heartbeat:Connect(function()
 		local canMace = mace and (Settings.MaceOneShot or wind)
 		local char = LocalPlayer.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local myHum = char and char:FindFirstChildOfClass("Humanoid")
 		local sword = Mod.findToolByName("Netherite Sword")
 		local canCrystal = obsidian and crystal and workspace:FindFirstChild("EndCrystals") and root
 		local crystalNearTarget = false
-		if canCrystal and workspace.CurrentCamera then
+		if canCrystal and myHum and myHum.Health > myHum.MaxHealth * 0.65 and workspace.CurrentCamera then
 			local look = workspace.CurrentCamera.CFrame.LookVector
 			local forward = Vector3.new(look.X, 0, look.Z)
 			if forward.Magnitude > 0.1 then
 				local place = root.Position + forward.Unit * Settings.CrystalPlaceDistance
-				crystalNearTarget = (place - activeTarget.Part.Position).Magnitude <= 7
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				params.FilterDescendantsInstances = { char, activeTarget.Model }
+				local ground = workspace:Raycast(place + Vector3.new(0, 3, 0), Vector3.new(0, -20, 0), params)
+				crystalNearTarget = ground ~= nil and (ground.Position - activeTarget.Part.Position).Magnitude <= 7
+					and (ground.Position - root.Position).Magnitude >= 7
 			end
 		end
+		local targetHum = activeTarget.Humanoid
+		local recentHealth = State.aiHealthSample
+		if not recentHealth or recentHealth.model ~= activeTarget.Model then
+			State.aiHealthSample = { model = activeTarget.Model, health = targetHum.Health, time = os.clock(), unchanged = 0 }
+		elseif os.clock() - recentHealth.time >= 1 then
+			if targetHum.Health >= recentHealth.health then recentHealth.unchanged += 1 else recentHealth.unchanged = 0 end
+			recentHealth.health, recentHealth.time = targetHum.Health, os.clock()
+		end
 		local mode = sword and "critical" or "wait"
-		if hpRatio > 0.5 and canMace and activeTarget.Distance <= math.min(Settings.MaceDistance, Settings.Distance) and os.clock() - State.lastMaceTime >= Settings.MaceCooldown then
+		local stuckHealth = State.aiHealthSample and State.aiHealthSample.unchanged >= 3
+		if (hpRatio > 0.5 or stuckHealth) and canMace and activeTarget.Distance <= math.min(Settings.MaceDistance, Settings.Distance) and os.clock() - State.lastMaceTime >= Settings.MaceCooldown then
 			mode = "mace"
-		elseif hpRatio > 0.5 and canCrystal and crystalNearTarget and os.clock() - State.lastCrystalTime >= Settings.CrystalCooldown then
+		elseif hpRatio > 0.5 and canCrystal and crystalNearTarget and os.clock() - State.lastCrystalTime >= math.max(Settings.CrystalCooldown, 2) then
 			mode = "crystal"
 		elseif not sword and canMace and activeTarget.Distance <= math.min(Settings.MaceDistance, Settings.Distance) and os.clock() - State.lastMaceTime >= Settings.MaceCooldown then
 			mode = "mace"
