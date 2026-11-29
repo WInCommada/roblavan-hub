@@ -5512,6 +5512,12 @@ if Mode == "MM2" then
 		State.mm2SpaceSession = nil
 		if not session then return end
 		if session.bodyVelocity then session.bodyVelocity:Destroy() end
+		if session.savedDestroyHeight ~= nil then
+			pcall(function() workspace.FallenPartsDestroyHeight = session.savedDestroyHeight end)
+		end
+		if session.camera and session.camera.Parent and session.camera.CameraSubject == session.cameraTarget then
+			session.camera.CameraSubject = session.cameraSubject
+		end
 		if session.humanoid and session.humanoid.Parent then
 			pcall(function() session.humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, session.seatedEnabled) end)
 			session.humanoid.AutoRotate = session.autoRotate
@@ -5521,8 +5527,9 @@ if Mode == "MM2" then
 			end
 		end
 		if session.root and session.root.Parent and LocalPlayer.Character == session.character then
-			session.root.AssemblyAngularVelocity = Vector3.zero
-			session.root.AssemblyLinearVelocity = Vector3.zero
+			for _, part in ipairs(session.character:GetDescendants()) do
+				if part:IsA("BasePart") then part.AssemblyAngularVelocity = Vector3.zero; part.AssemblyLinearVelocity = Vector3.zero end
+			end
 			session.root.CFrame = session.origin
 		end
 	end
@@ -5537,7 +5544,8 @@ if Mode == "MM2" then
 			return
 		end
 		local session = { root = root, character = character, origin = root.CFrame, target = selectedPlayer, started = os.clock(), humanoid = humanoid, autoRotate = humanoid.AutoRotate, platformStand = humanoid.PlatformStand, seatedEnabled = humanoid:GetStateEnabled(Enum.HumanoidStateType.Seated) }
-		humanoid.AutoRotate = false
+		session.savedDestroyHeight = workspace.FallenPartsDestroyHeight
+		pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
 		pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, false) end)
 		local velocity = Instance.new("BodyVelocity")
 		velocity.Velocity = Vector3.zero
@@ -5546,40 +5554,63 @@ if Mode == "MM2" then
 		session.bodyVelocity = velocity
 		State.mm2SpaceSession = session
 		task.spawn(function()
-			while State.mm2SpaceSession == session and not State.isDestroyed do
-				local targetChar = session.target.Parent and session.target.Character
-				local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-				local hum = character:FindFirstChildOfClass("Humanoid")
-				if LocalPlayer.Character ~= character or not root.Parent or not hum or hum.Health <= 0 or not session.target.Parent then break end
-				S.Run.Heartbeat:Wait()
-				if State.mm2SpaceSession ~= session or not root.Parent then break end
-				if targetRoot and targetRoot.Parent then
-					session.angle = ((session.angle or 0) + 100) % 360
-					session.step = ((session.step or 0) % 6) + 1
-					local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-					local speed = targetRoot.Velocity.Magnitude
-					local lead = targetHum and targetHum.MoveDirection or Vector3.zero
-					local offset, rotation
-					if speed < 50 then
-						local side = session.step % 2 == 1 and 1.5 or -1.5
-						offset = Vector3.new(0, side, 0) + lead * (session.step <= 4 and speed / 1.25 or 1)
-						rotation = math.rad(session.angle)
-					else
-						local step = session.step
-						local walk = targetHum and targetHum.WalkSpeed or 16
-						offset = step == 1 and Vector3.new(0, 1.5, walk)
-							or step == 2 and Vector3.new(0, -1.5, -walk)
-							or step == 3 and Vector3.new(0, 1.5, walk)
-							or Vector3.new(0, -1.5, 0)
-						if step == 1 or step == 3 or step == 4 or step == 6 then rotation = math.rad(90) else rotation = 0 end
+			local ok, err = pcall(function()
+				while State.mm2SpaceSession == session and not State.isDestroyed and session.target.Parent do
+					local targetChar = session.target.Character
+					local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+					local targetRoot = targetHum and targetHum.RootPart
+					local head = targetChar and targetChar:FindFirstChild("Head")
+					local accessory = targetChar and targetChar:FindFirstChildOfClass("Accessory")
+					local handle = accessory and accessory:FindFirstChild("Handle")
+					local part = targetRoot or head or handle
+					if LocalPlayer.Character ~= character or not root.Parent or humanoid.Health <= 0 then break end
+					if part and targetHum and not targetHum.Sit then
+						local camera = workspace.CurrentCamera
+						if camera and not session.camera then session.camera, session.cameraSubject = camera, camera.CameraSubject end
+						if camera then session.cameraTarget = head or handle or targetHum; camera.CameraSubject = session.cameraTarget end
+						local deadline, angle = os.clock() + 2, 0
+						local function fpos(pos, ang)
+							if State.mm2SpaceSession ~= session or State.isDestroyed or not root.Parent or not part.Parent then return false end
+							local cf = CFrame.new(part.Position) * pos * ang
+							root.CFrame = cf
+							if character.PrimaryPart then character:SetPrimaryPartCFrame(cf) end
+							root.Velocity = Vector3.new(9e7, 9e8, 9e7)
+							root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
+							task.wait()
+							return true
+						end
+						repeat
+							if not part.Parent or not targetHum.Parent then break end
+							if part.Velocity.Magnitude < 50 then
+								angle += 100
+								for i = 1, 6 do
+									local lead = targetHum.MoveDirection * (i <= 4 and part.Velocity.Magnitude / 1.25 or 1)
+									if not fpos(CFrame.new(0, i % 2 == 1 and 1.5 or -1.5, 0) + lead, CFrame.Angles(math.rad(angle), 0, 0)) then break end
+								end
+							else
+								local walk = targetHum.WalkSpeed
+								local positions = { Vector3.new(0, 1.5, walk), Vector3.new(0, -1.5, -walk), Vector3.new(0, 1.5, walk), Vector3.new(0, -1.5, 0), Vector3.new(0, -1.5, 0), Vector3.new(0, -1.5, 0), Vector3.new(0, -1.5, 0) }
+								for i, pos in ipairs(positions) do
+									local angle90 = (i == 1 or i == 3 or i == 4 or i == 6) and math.rad(90) or 0
+									if not fpos(CFrame.new(pos), CFrame.Angles(angle90, 0, 0)) then break end
+								end
+							end
+						until os.clock() >= deadline or State.mm2SpaceSession ~= session or State.isDestroyed
+						if State.mm2SpaceSession == session and LocalPlayer.Character == character and root.Parent and humanoid.Health > 0 then
+							for _, bodyPart in ipairs(character:GetDescendants()) do
+								if bodyPart:IsA("BasePart") then
+									bodyPart.AssemblyLinearVelocity = Vector3.zero
+									bodyPart.AssemblyAngularVelocity = Vector3.zero
+								end
+							end
+							root.CFrame = session.origin * CFrame.new(0, 0.5, 0)
+							pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+						end
 					end
-					local destination = CFrame.new(targetRoot.Position + offset) * CFrame.Angles(rotation, 0, 0)
-					root.CFrame = destination
-					if character.PrimaryPart then character:SetPrimaryPartCFrame(destination) end
-					root.Velocity = Vector3.new(9e7, 9e8, 9e7)
-					root.RotVelocity = Vector3.new(9e8, 9e8, 9e8)
+					if State.mm2SpaceSession == session and not State.isDestroyed then task.wait(0.5) end
 				end
-			end
+			end)
+			if not ok and not State.isDestroyed then Mod.addLog("Космос", tostring(err), "off") end
 			if State.mm2SpaceSession == session then
 				local feature = State.featureRegistry.mm2Space
 				if feature then feature.SetState(false, false) else Mod.stopMM2Space() end
