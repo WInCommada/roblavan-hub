@@ -23,6 +23,12 @@ end
 local LocalPlayer = S.Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
+-- Доступ к режиму MM2 временно отключён.
+if game.PlaceId == 142823291 then
+	LocalPlayer:Kick("MM2 временно заблокирован: некоторые сайты отклоняли скрипт, поэтому режим отключён для публикации. Надеемся исправить это в ближайшее время.\n\nMM2 is temporarily locked: some publishing sites rejected the script, so this mode was disabled for publication. We hope to resolve this soon.")
+	return
+end
+
 -- Очистка старых экземпляров при перезапуске скрипта
 do
 	pcall(function() S.Run:UnbindFromRenderStep("CombatAssistCursorUnlock") end)
@@ -54,6 +60,8 @@ do
 
 	local oldFx = workspace:FindFirstChild("RoblavanWorldFX")
 	if oldFx then oldFx:Destroy() end
+	local oldMusic = S.Sound:FindFirstChild("RoblavanMenuMusic")
+	if oldMusic then oldMusic:Destroy() end
 end
 
 -- Выбор набора функций перед созданием меню.
@@ -80,7 +88,7 @@ do
 	local box = Instance.new("Frame")
 	box.AnchorPoint = Vector2.new(0.5, 0.5)
 	box.Position = UDim2.fromScale(0.5, 0.5)
-	box.Size = UDim2.fromOffset(340, 190)
+	box.Size = UDim2.fromOffset(420, 290)
 	box.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
 	box.BorderSizePixel = 0
 	box.ZIndex = 2
@@ -96,6 +104,42 @@ do
 	title.TextSize = 15
 	title.ZIndex = 3
 	title.Parent = box
+	local selectorLanguage = "en"
+	local hint = Instance.new("TextLabel")
+	hint.Position = UDim2.fromOffset(20, 172)
+	hint.Size = UDim2.new(1, -40, 0, 76)
+	hint.BackgroundTransparency = 1
+	hint.TextColor3 = Color3.fromRGB(190, 190, 203)
+	hint.Font = Enum.Font.Gotham
+	hint.TextSize = 11
+	hint.TextWrapped = true
+	hint.TextXAlignment = Enum.TextXAlignment.Left
+	hint.TextYAlignment = Enum.TextYAlignment.Top
+	hint.ZIndex = 3
+	hint.Parent = box
+	local langButton = Instance.new("TextButton")
+	langButton.Position = UDim2.new(1, -76, 1, -32)
+	langButton.Size = UDim2.fromOffset(60, 24)
+	langButton.BackgroundColor3 = Color3.fromRGB(45, 45, 54)
+	langButton.TextColor3 = Color3.new(1, 1, 1)
+	langButton.Font = Enum.Font.GothamBold
+	langButton.TextSize = 11
+	langButton.ZIndex = 3
+	langButton.Parent = box
+	local langCorner = Instance.new("UICorner"); langCorner.CornerRadius = UDim.new(0, 5); langCorner.Parent = langButton
+	local function refreshSelectorLanguage()
+		local russian = selectorLanguage == "ru"
+		title.Text = russian and "Roblavan HUB • Выберите режим" or "Roblavan HUB • Choose mode"
+		hint.Text = russian
+			and "🔒 MM2 временно заблокирован. Некоторые сайты не доверяли скрипту и отклоняли его, поэтому режим отключён для публикации. Надеемся исправить это в ближайшее время."
+			or "🔒 MM2 is temporarily locked. Some publishing sites did not trust the script and rejected it, so this mode was disabled for publication. We hope to resolve this soon."
+		langButton.Text = russian and "RU / EN" or "EN / RU"
+	end
+	langButton.MouseButton1Click:Connect(function()
+		selectorLanguage = selectorLanguage == "en" and "ru" or "en"
+		refreshSelectorLanguage()
+	end)
+	refreshSelectorLanguage()
 	local selected = Instance.new("BindableEvent")
 	local previousBehavior, previousIcon = S.UIS.MouseBehavior, S.UIS.MouseIconEnabled
 	S.Run:BindToRenderStep("RoblavanModeCursor", Enum.RenderPriority.Last.Value, function()
@@ -106,17 +150,21 @@ do
 		local b = Instance.new("TextButton")
 		b.Position = UDim2.fromOffset(20, 58 + (i - 1) * 55)
 		b.Size = UDim2.new(1, -40, 0, 42)
-		b.BackgroundColor3 = Color3.fromRGB(75, 46, 100)
-		b.Text = entry[2]
+		b.BackgroundColor3 = entry[1] == "MM2" and Color3.fromRGB(43, 43, 50) or Color3.fromRGB(75, 46, 100)
+		b.Text = entry[1] == "MM2" and "🔒  MM2" or entry[2]
 		b.TextColor3 = Color3.new(1, 1, 1)
 		b.Font = Enum.Font.GothamBold
 		b.TextSize = 14
 		b.ZIndex = 3
 		b.Parent = box
 		local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = b
-		b.MouseButton1Click:Connect(function() selected:Fire(entry[1]) end)
+		b.MouseButton1Click:Connect(function()
+			if entry[1] ~= "MM2" then selected:Fire(entry[1]) end
+		end)
 	end
 	Mode = selected.Event:Wait()
+	-- MM2 заблокирован независимо от состояния кнопки выбора.
+	if Mode ~= "Kit" then Mode = "Kit" end
 	S.Run:UnbindFromRenderStep("RoblavanModeCursor")
 	S.UIS.MouseBehavior, S.UIS.MouseIconEnabled = previousBehavior, previousIcon
 	selected:Destroy()
@@ -3437,6 +3485,23 @@ do
 	backdrop.ClipsDescendants = true
 	backdrop.ZIndex = 10
 	backdrop.Parent = layer
+	local backgroundImage = Instance.new("ImageLabel")
+	backgroundImage.Name = "MenuBackgroundImage"
+	backgroundImage.Size = UDim2.fromScale(1, 1)
+	backgroundImage.BackgroundTransparency = 1
+	backgroundImage.Image = "rbxassetid://126819095626536"
+	backgroundImage.ImageTransparency = 0.6
+	backgroundImage.ScaleType = Enum.ScaleType.Stretch
+	backgroundImage.ZIndex = 11
+	backgroundImage.Parent = backdrop
+	UI.MenuBackgroundImage = backgroundImage
+	local music = Instance.new("Sound")
+	music.Name = "RoblavanMenuMusic"
+	music.SoundId = "rbxassetid://1838667764"
+	music.Volume = 0.18
+	music.Looped = true
+	music.Parent = S.Sound
+	UI.MenuMusic = music
 	UI.Backdrop = backdrop
 
 	local modal = Instance.new("TextButton")
@@ -3463,11 +3528,11 @@ do
 	weatherLayer.BackgroundTransparency = 1
 	weatherLayer.ClipsDescendants = true
 	weatherLayer.Active = false
-	weatherLayer.ZIndex = 45
-	weatherLayer.Parent = layer
+	weatherLayer.ZIndex = 14
+	weatherLayer.Parent = backdrop
 	UI.MenuWeather = weatherLayer
 	State.menuWeather = {}
-	for i = 1, 40 do
+	for i = 1, 85 do
 		local flake = Instance.new("Frame")
 		local size = math.random(2, 5)
 		flake.Size = UDim2.fromOffset(size, size)
@@ -3475,7 +3540,7 @@ do
 		flake.BackgroundTransparency = 0.15 + math.random() * 0.4
 		flake.BorderSizePixel = 0
 		flake.Visible = false
-		flake.ZIndex = 46
+		flake.ZIndex = 15
 		flake.Parent = weatherLayer
 		addCorner(flake, UDim.new(1, 0))
 		table.insert(State.menuWeather, { obj = flake, x = math.random(), y = math.random(), speed = 0.08 + math.random() * 0.14, phase = math.random() * 6.28 })
@@ -3484,7 +3549,7 @@ do
 	spaceLayer.Name = "SpaceBackground"
 	spaceLayer.Size = UDim2.fromScale(1, 1)
 	spaceLayer.BackgroundColor3 = Color3.fromRGB(3, 5, 24)
-	spaceLayer.BackgroundTransparency = 0.12
+	spaceLayer.BackgroundTransparency = 0.68
 	spaceLayer.BorderSizePixel = 0
 	spaceLayer.Visible = false
 	spaceLayer.ZIndex = 12
@@ -3694,6 +3759,35 @@ do
 	logo.Parent = hud
 	addCorner(logo, UDim.new(0, 7))
 	Icons.Brand(logo, THEME.Accent, 6)
+	local hat = Instance.new("ImageLabel")
+	hat.AnchorPoint = Vector2.new(0.5, 0.5)
+	hat.Position = UDim2.fromOffset(18, 8)
+	hat.Size = UDim2.fromOffset(34, 27)
+	hat.BackgroundTransparency = 1
+	hat.Image = "rbxassetid://15407501497"
+	hat.ScaleType = Enum.ScaleType.Fit
+	hat.ZIndex = 35
+	hat.Visible = false
+	hat.Parent = hud
+	UI.HatPreview = hat
+	task.spawn(function()
+		local function load(id)
+			hat.Image = "rbxassetid://" .. id
+			pcall(function() S.Content:PreloadAsync({ hat }) end)
+			return hat.IsLoaded
+		end
+		local loaded = load("15407501497")
+		if loaded then
+			pcall(function()
+				local size = hat.ContentImageSize
+				if size.X > 0 and size.Y > 0 then
+					hat.ImageRectOffset = Vector2.new(size.X, 0)
+					hat.ImageRectSize = Vector2.new(-size.X, size.Y)
+				end
+			end)
+		end
+		State.hatPreviewLoaded = loaded
+	end)
 	label(hud, UDim2.fromOffset(40, 8), UDim2.fromOffset(145, 24), "Roblavan HUB", THEME.TextPrimary, Enum.Font.GothamBold, 14)
 	local avatar = Instance.new("ImageLabel")
 	avatar.Size = UDim2.fromOffset(27, 27)
@@ -3929,21 +4023,43 @@ do
 	compactBtn.ZIndex = 32
 	compactBtn.Parent = row
 
-	local setChevColor = Icons.Chevrons(compactBtn, THEME.IconIdle, 34)
+	local setChevColor = Icons.MoreCircle(compactBtn, THEME.IconIdle, 34)
+	local searchBox = Instance.new("TextBox")
+	searchBox.Name = "FeatureSearch"
+	searchBox.AnchorPoint = Vector2.new(0.5, 1)
+	searchBox.Position = UDim2.new(0.5, 0, 0, -12)
+	searchBox.Size = UDim2.fromOffset(240, 34)
+	searchBox.BackgroundColor3 = THEME.CardBg
+	searchBox.TextColor3 = THEME.TextPrimary
+	searchBox.PlaceholderText = "Search functions..."
+	searchBox.Text = ""
+	searchBox.ClearTextOnFocus = false
+	searchBox.Font = Enum.Font.Gotham
+	searchBox.TextSize = 12
+	searchBox.Visible = false
+	searchBox.ZIndex = 40
+	searchBox.Parent = dock
+	addCorner(searchBox, UDim.new(0, 7))
+	addStroke(searchBox, THEME.CardBorder, 1, 0.1)
+	local function applySearch()
+		local query = string.lower(searchBox.Text)
+		for _, feature in ipairs(State.featureCards) do
+			local translated = Mod.translateText and Mod.translateText(feature.Title) or feature.Title
+			feature.Card.Visible = query == "" or string.find(string.lower(feature.Title), query, 1, true) ~= nil or string.find(string.lower(translated), query, 1, true) ~= nil
+		end
+	end
+	searchBox:GetPropertyChangedSignal("Text"):Connect(applySearch)
 	compactBtn.MouseEnter:Connect(function()
 		setChevColor(Settings.CompactCards and THEME.AccentBright or THEME.IconHover)
-		showTooltip(Settings.CompactCards and "Развернуть настройки" or "Свернуть настройки", compactBtn.AbsolutePosition.X - dock.AbsolutePosition.X + 17)
+		showTooltip("Search", compactBtn.AbsolutePosition.X - dock.AbsolutePosition.X + 17)
 	end)
 	compactBtn.MouseLeave:Connect(function()
 		setChevColor(Settings.CompactCards and THEME.Accent or THEME.IconIdle)
 		hideTooltip()
 	end)
 	compactBtn.MouseButton1Click:Connect(function()
-		Settings.CompactCards = not Settings.CompactCards
-		setChevColor(Settings.CompactCards and THEME.Accent or THEME.IconHover)
-		for _, cardApi in ipairs(State.featureCards) do
-			cardApi.SetCompact(Settings.CompactCards)
-		end
+		searchBox.Visible = not searchBox.Visible
+		if searchBox.Visible then searchBox:CaptureFocus() else searchBox.Text = ""; searchBox:ReleaseFocus() end
 	end)
 
 	local avatarBtn = Instance.new("TextButton")
@@ -4044,6 +4160,7 @@ do
 	hud.Active = true
 	hud.ZIndex = 5
 	hud.Parent = UI.ScreenGui
+	UI.TargetHPHud = hud
 	addCorner(hud, UDim.new(0, 12))
 	addStroke(hud, THEME.CardBorder, 1.2, 0.1)
 	Mod.makeDraggable(hud, hud)
@@ -4347,6 +4464,7 @@ do
 		local header = Instance.new("Frame")
 		header.Size = UDim2.new(1, 0, 0, HEADER_HEIGHT)
 		header.BackgroundTransparency = 1
+		header.Active = true
 		header.ZIndex = 23
 		header.Parent = card
 
@@ -5030,6 +5148,9 @@ if Mode == "Kit" then
 			Mod.notify("Элитра свап", "Другое действие уже выполняется", "info")
 			return
 		end
+		header.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton2 then api.SetCompact(not isCompact) end
+		end)
 		local char = LocalPlayer.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if not hum or hum.Health <= 0 then return end
@@ -5100,6 +5221,7 @@ if Mode == "Kit" then
 		if UI.InfoHud then UI.InfoHud.Visible = en end
 		if UI.TpsHud then UI.TpsHud.Visible = en end
 		if UI.KeybindHud then UI.KeybindHud.Visible = en end
+		if UI.HatPreview then UI.HatPreview.Visible = en end
 	end)
 	infoHudCard.AddNote("Координаты, профиль, пинг и серверный TPS (если доступен).")
 	local hatCard = Mod.createFeatureCard(UI.Pages.Visuals, "chineseHat", "Китайская шляпа", false, 4, function(en)
@@ -5304,7 +5426,7 @@ if Mode == "Kit" then
 end
 
 -- MM2: локальное определение видимых клиенту предметов и подсветка.
-if Mode == "MM2" then
+if Mode == "MM2" and false then -- MM2 отключён до официального восстановления.
 	State.mm2Highlights = {}
 	function Mod.clearMM2Highlights()
 		for player, highlight in pairs(State.mm2Highlights) do
@@ -5792,9 +5914,8 @@ do
 			row.MouseButton1Click:Connect(function() selected = name; nameBox.Text = name; refreshList() end)
 		end
 	end
-	save.MouseButton1Click:Connect(function()
-		local name = nameBox.Text
-		if not validName(name) then status.Text = "Недопустимое название"; return end
+	local function saveConfig(name)
+		if not validName(name) then status.Text = "Недопустимое название"; return false, status.Text end
 		local data = { version = 1, controls = {}, features = {} }
 		for id, control in pairs(State.configControls) do data.controls[id] = control.get() end
 		for id, feature in pairs(State.featureRegistry) do
@@ -5807,9 +5928,11 @@ do
 		end)
 		status.Text = ok and ("Сохранён: " .. name) or ("Ошибка сохранения: " .. tostring(err))
 		if ok then selected = name; refreshList() end
-	end)
-	load.MouseButton1Click:Connect(function()
-		if not selected or not validName(selected) then status.Text = "Выберите конфиг в списке"; return end
+		return ok, status.Text
+	end
+	local function loadConfig(name)
+		selected = name
+		if not selected or not validName(selected) then status.Text = "Выберите конфиг в списке"; return false, status.Text end
 		local ok, err = pcall(function()
 			local raw = disk and readfile(folder .. "/" .. selected .. ".json") or memory[selected]
 			local data = http:JSONDecode(raw)
@@ -5837,7 +5960,21 @@ do
 			end
 		end)
 		status.Text = ok and ("Загружен: " .. selected) or ("Ошибка загрузки: " .. tostring(err))
-	end)
+		return ok, status.Text
+	end
+	Mod.saveConfig = saveConfig
+	Mod.loadConfig = loadConfig
+	function Mod.deleteConfig(name)
+		if not validName(name) then return false, "Invalid config name" end
+		if disk and type(delfile) ~= "function" then return false, "File deletion is unavailable" end
+		local ok, err = pcall(function()
+			if disk then delfile(folder .. "/" .. name .. ".json") else assert(memory[name], "Config not found"); memory[name] = nil end
+		end)
+		if ok then if selected == name then selected = nil end; refreshList() end
+		return ok, ok and ("Deleted: " .. name) or tostring(err)
+	end
+	save.MouseButton1Click:Connect(function() saveConfig(nameBox.Text) end)
+	load.MouseButton1Click:Connect(function() loadConfig(selected) end)
 	refresh.MouseButton1Click:Connect(refreshList)
 	refreshList()
 end
@@ -5867,7 +6004,7 @@ do
 	backgroundTitle.TextXAlignment = Enum.TextXAlignment.Left
 	backgroundTitle.ZIndex = 24
 	backgroundTitle.Parent = backgroundCard
-	local backgroundMode, backgroundButtons = "dots", {}
+	local backgroundMode, backgroundButtons = "snow", {}
 	local function setBackground(mode)
 		if mode ~= "dots" and mode ~= "snow" and mode ~= "space" then return end
 		backgroundMode = mode
@@ -5876,10 +6013,58 @@ do
 		State.snowSurfaces = nil
 		for _, p in ipairs(State.menuWeather) do
 			p.obj.Parent = UI.MenuWeather
-			p.obj.ZIndex = 46
+			p.obj.ZIndex = 15
 			p.obj.Visible = mode == "snow"
 			p.y = math.random()
 			p.rest = nil
+		end
+		function Mod.applySnowCap(card)
+			if not card or not card:IsA("Frame") then return end
+			local snow = card:FindFirstChild("SnowCap")
+			if not snow then
+				snow = Instance.new("Frame")
+				snow.Name = "SnowCap"
+				snow.Size = UDim2.new(1, -12, 0, 6)
+				snow.Position = UDim2.fromOffset(6, 0)
+				snow.BackgroundColor3 = Color3.fromRGB(240, 247, 255)
+				snow.BorderSizePixel = 0
+				snow.ZIndex = 30
+				snow.Parent = card
+				addCorner(snow, UDim.new(1, 0))
+				local isSmall = card == UI.TpsHud
+				local isMedium = card == UI.KeybindHud
+				if isSmall then
+					snow.Size = UDim2.new(1, -18, 0, 3)
+					snow.Position = UDim2.fromOffset(9, 0)
+				elseif card == UI.InfoHud then
+					snow.Size = UDim2.new(1, -58, 0, 6)
+					snow.Position = UDim2.fromOffset(52, 0)
+				elseif isMedium then
+					snow.Size = UDim2.new(1, -18, 0, 5)
+					snow.Position = UDim2.fromOffset(9, 0)
+				end
+				local moundCount = isSmall and 3 or (isMedium and 5 or 7)
+				for i = 1, moundCount do
+					local mound = Instance.new("Frame")
+					mound.AnchorPoint = Vector2.new(0.5, 0)
+					mound.Position = UDim2.new(i / (moundCount + 1), 0, 0, 0)
+					mound.Size = isSmall and UDim2.fromOffset(15, 5) or (isMedium and UDim2.fromOffset(19 + (i % 2) * 4, 8) or UDim2.fromOffset(20 + (i % 3) * 6, 9 + (i % 2) * 4))
+					mound.BackgroundColor3 = Color3.fromRGB(240, 247, 255)
+					mound.BorderSizePixel = 0
+					mound.ZIndex = 30
+					mound.Parent = snow
+					addCorner(mound, UDim.new(1, 0))
+				end
+			end
+			snow.Visible = mode == "snow"
+		end
+		for _, page in pairs(UI.Pages) do
+			for _, card in ipairs(page:GetChildren()) do
+				if card:IsA("Frame") then Mod.applySnowCap(card) end
+			end
+		end
+		for _, hud in ipairs({ UI.InfoHud, UI.TpsHud, UI.KeybindHud, UI.TargetHPHud }) do
+			Mod.applySnowCap(hud)
 		end
 		for _, p in ipairs(State.animatedSparks) do
 			p.obj.Visible = mode == "dots"
@@ -5918,7 +6103,7 @@ do
 	backgroundNote.ZIndex = 24
 	backgroundNote.Parent = backgroundCard
 	State.configControls["menuBackground"] = { get = function() return backgroundMode end, set = setBackground }
-	setBackground("dots")
+	setBackground("snow")
 	local infoCard = Instance.new("Frame")
 	infoCard.Size = UDim2.fromOffset(CARD_WIDTH, 152)
 	infoCard.BackgroundColor3 = THEME.CardBg
@@ -6180,6 +6365,7 @@ do
 	skyPalette.LayoutOrder = 6
 	skyPalette.ZIndex = 22
 	skyPalette.Parent = UI.Pages.Visuals
+	if Mod.applySnowCap then Mod.applySnowCap(skyPalette) end
 	addCorner(skyPalette, UDim.new(0, 11))
 	addStroke(skyPalette, THEME.CardBorder, 1, 0.08)
 	local skyTitle = Instance.new("TextLabel")
@@ -6549,6 +6735,7 @@ end
 -- === ПОЛНАЯ ОЧИСТКА И ЗАВЕРШЕНИЕ РАБОТЫ ===
 function Mod.shutdown()
 	if State.isDestroyed then return end
+	if UI.MenuMusic then UI.MenuMusic:Stop(); UI.MenuMusic:Destroy(); UI.MenuMusic = nil end
 	if Mod.restoreCoinCollisions then Mod.restoreCoinCollisions() end
 	if Mod.stopMM2Space then Mod.stopMM2Space() end
 	if Mod.clearMM2Highlights then Mod.clearMM2Highlights() end
@@ -6682,6 +6869,7 @@ function Mod.setMenuVisible(visible, playOpenSound)
 	Settings.MenuVisible = visible
 
 	if visible then
+		if UI.MenuMusic and not UI.MenuMusic.IsPlaying then UI.MenuMusic:Play() end
 		if State.savedMouseBehavior == nil then
 			State.savedMouseBehavior = S.UIS.MouseBehavior
 			State.savedMouseIconEnabled = S.UIS.MouseIconEnabled
@@ -6706,6 +6894,7 @@ function Mod.setMenuVisible(visible, playOpenSound)
 		S.Tween:Create(UI.DockScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 		S.Tween:Create(UI.BottomDock, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 1, -22) }):Play()
 	else
+		if UI.MenuMusic then UI.MenuMusic:Pause() end
 		Mod.stopKeybindListening()
 		if UI.ConfirmOverlay.Visible then UI.ConfirmOverlay.Visible = false end
 		UI.ModalUnlocker.Visible = false
@@ -6859,6 +7048,95 @@ do
 	setLanguage("en")
 end
 
+-- Консоль команд Kit PVP FFA.
+if Mode == "Kit" then
+	local console = Instance.new("Frame")
+	console.Name = "CommandConsole"
+	console.Size = UDim2.fromOffset(370, 235)
+	console.Position = UDim2.new(0.5, -185, 0.5, -117)
+	console.BackgroundColor3 = THEME.CardBg
+	console.BorderSizePixel = 0
+	console.Visible = false
+	console.Active = true
+	console.ZIndex = 70
+	console.Parent = UI.ScreenGui
+	addCorner(console, UDim.new(0, 10)); addStroke(console, THEME.CardBorder, 1, 0.1)
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -20, 0, 32); title.Position = UDim2.fromOffset(10, 0)
+	title.BackgroundTransparency = 1; title.Text = "Roblavan HUB • Console"; title.TextColor3 = THEME.TextPrimary
+	title.Font = Enum.Font.GothamBold; title.TextSize = 13; title.TextXAlignment = Enum.TextXAlignment.Left; title.ZIndex = 71; title.Active = true; title.Parent = console
+	Mod.makeDraggable(title, console)
+	local output = Instance.new("TextLabel")
+	output.Size = UDim2.new(1, -20, 1, -78); output.Position = UDim2.fromOffset(10, 32)
+	output.BackgroundColor3 = THEME.BackdropBg; output.BackgroundTransparency = 0.2
+	output.TextColor3 = THEME.TextSecondary; output.Font = Enum.Font.Code; output.TextSize = 12
+	output.TextWrapped = true; output.TextXAlignment = Enum.TextXAlignment.Left; output.TextYAlignment = Enum.TextYAlignment.Top
+	output.Text = ".to <player>  |  .cfg help  |  .fly"; output.ZIndex = 71; output.Parent = console; addCorner(output, UDim.new(0, 6))
+	local input = Instance.new("TextBox")
+	input.Size = UDim2.new(1, -20, 0, 32); input.Position = UDim2.new(0, 10, 1, -38)
+	input.BackgroundColor3 = THEME.PillBg; input.TextColor3 = THEME.TextPrimary; input.PlaceholderText = ".to player"
+	input.Text = ""; input.ClearTextOnFocus = false; input.Font = Enum.Font.Code; input.TextSize = 13; input.ZIndex = 71; input.Parent = console
+	addCorner(input, UDim.new(0, 6))
+	local candidates = Instance.new("TextLabel")
+	candidates.AnchorPoint = Vector2.new(0, 1); candidates.Position = UDim2.new(0, 10, 1, -40); candidates.Size = UDim2.new(1, -20, 0, 22)
+	candidates.BackgroundColor3 = THEME.PillBg; candidates.TextColor3 = THEME.AccentBright; candidates.Font = Enum.Font.Code
+	candidates.TextSize = 11; candidates.TextXAlignment = Enum.TextXAlignment.Left; candidates.TextTruncate = Enum.TextTruncate.AtEnd
+	candidates.Visible = false; candidates.ZIndex = 72; candidates.Parent = console; addCorner(candidates, UDim.new(0, 5))
+	local matches = {}
+	local function findPlayers(query)
+		local result = {}
+		query = string.lower(query or "")
+		if query == "" then return result end
+		for _, player in ipairs(S.Players:GetPlayers()) do
+			if player ~= LocalPlayer and (string.find(string.lower(player.Name), query, 1, true) or string.find(string.lower(player.DisplayName), query, 1, true)) then table.insert(result, player) end
+		end
+		table.sort(result, function(a, b) return a.Name < b.Name end)
+		return result
+	end
+	input:GetPropertyChangedSignal("Text"):Connect(function()
+		local query = input.Text:match("^%.to%s+([^%s]*)$")
+		matches = query and findPlayers(query) or {}
+		local names = {}
+		for i = 1, math.min(#matches, 4) do table.insert(names, matches[i].Name) end
+		candidates.Text = #names > 0 and ("Tab: " .. table.concat(names, ", ")) or ""
+		candidates.Visible = #names > 0
+	end)
+	trackConn(S.UIS.InputBegan:Connect(function(event)
+		if console.Visible and S.UIS:GetFocusedTextBox() == input and event.KeyCode == Enum.KeyCode.Tab and matches[1] then
+			input.Text = ".to " .. matches[1].Name
+			input.CursorPosition = #input.Text + 1
+		end
+	end))
+	input.FocusLost:Connect(function(enter)
+		if not enter then return end
+		local command = input.Text
+		input.Text = ""
+		local name = command:match("^%.to%s+(.+)%s*$")
+		if name then
+			local found = findPlayers(name)
+			if #found ~= 1 then output.Text = #found == 0 and "Player not found." or "Several players match; enter more of the name."
+			else
+				local char, target = LocalPlayer.Character, found[1].Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				local targetRoot = target and target:FindFirstChild("HumanoidRootPart")
+				if root and targetRoot then root.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 3); output.Text = "Teleported to " .. found[1].Name
+				else output.Text = "Character is unavailable." end
+			end
+			return
+		end
+		if command:match("^%.cfg%s+help%s*$") then output.Text = ".cfg load <name> — load\n.cfg save <name> — save\n.cfg delete <name> — delete"; return end
+		local action, config = command:match("^%.cfg%s+(%a+)%s+(%S+)%s*$")
+		if action then
+			local fn = action == "save" and Mod.saveConfig or (action == "load" and Mod.loadConfig or (action == "delete" and Mod.deleteConfig or nil))
+			if fn then local ok, message = fn(config); output.Text = tostring(message or (ok and "Done" or "Failed")) else output.Text = "Unknown config command. Use .cfg help" end
+		elseif command == ".fly" then output.Text = "Fly is not implemented yet."
+		else output.Text = "Unknown command. Use .to <player>, .cfg help or .fly" end
+	end)
+	local card = Mod.createFeatureCard(UI.Pages.Plugins, "console", "Консоль", false, 3, function(en) console.Visible = en end)
+	if Mod.applySnowCap then Mod.applySnowCap(card.Card) end
+	card.AddNote(".to <player>, .cfg help, .cfg load/save/delete <name>. Tab completes player names.")
+end
+
 UI.ScreenGui.Destroying:Connect(function() Mod.shutdown() end)
 Mod.setMenuVisible(true, true)
 
@@ -7000,52 +7278,11 @@ trackConn(S.Run.RenderStepped:Connect(function(dt)
 		end
 	end
 	if State.menuBackgroundMode == "snow" then
-		local viewport = UI.MenuLayer.AbsoluteSize
-		if viewport.X > 0 and viewport.Y > 0 then
-			local page = UI.Pages[State.activeTab]
-			if not State.snowSurfaceTime or t - State.snowSurfaceTime >= 0.2 or State.snowSurfaceTab ~= State.activeTab then
-				State.snowSurfaceTime, State.snowSurfaceTab = t, State.activeTab
-				local surfaces = {}
-				if page and page.Visible then
-					local pp, ps = page.AbsolutePosition, page.AbsoluteSize
-					for _, card in ipairs(page:GetChildren()) do
-						if card:IsA("Frame") and card.Visible then
-							local p, s = card.AbsolutePosition, card.AbsoluteSize
-							if p.Y >= pp.Y and p.Y <= pp.Y + ps.Y and p.X + s.X >= pp.X and p.X <= pp.X + ps.X then
-								table.insert(surfaces, { left = math.max(p.X, pp.X), right = math.min(p.X + s.X, pp.X + ps.X), y = p.Y, card = card, cardX = p.X, width = s.X })
-							end
-						end
-					end
-				end
-				State.snowSurfaces = surfaces
-			end
-			for _, flake in ipairs(State.menuWeather) do
-				if flake.rest then
-					flake.rest -= dt
-					if flake.rest <= 0 or not flake.obj.Parent or not flake.obj:IsDescendantOf(page) then
-						flake.obj.Parent = UI.MenuWeather
-						flake.obj.ZIndex = 46
-						flake.y = -0.02; flake.x = math.random(); flake.rest = nil
-					end
-				else
-					local oldY = flake.y * viewport.Y
-					flake.y += flake.speed * dt
-					flake.x += math.sin(t * 1.3 + flake.phase) * dt * 0.008
-					local px, py = flake.x * viewport.X, flake.y * viewport.Y
-					for _, surface in ipairs(State.snowSurfaces or {}) do
-						if px >= surface.left and px <= surface.right and oldY <= surface.y and py >= surface.y then
-							flake.y = (surface.y - 2) / viewport.Y
-							flake.rest = 0.8 + math.random() * 1.2
-							flake.obj.Parent = surface.card
-							flake.obj.ZIndex = 50
-							flake.obj.Position = UDim2.new(math.clamp((px - surface.cardX) / math.max(surface.width, 1), 0, 1), 0, 0, 2)
-							break
-						end
-					end
-					if flake.y > 1.02 then flake.y = -0.02; flake.x = math.random() end
-				end
-				if not flake.rest then flake.obj.Position = UDim2.fromScale(flake.x, flake.y) end
-			end
+		for _, flake in ipairs(State.menuWeather) do
+			flake.y += flake.speed * dt
+			flake.x += math.sin(t * 1.3 + flake.phase) * dt * 0.008
+			if flake.y > 1.02 then flake.y = -0.02; flake.x = math.random() end
+			flake.obj.Position = UDim2.fromScale(flake.x, flake.y)
 		end
 	end
 	if State.menuBackgroundMode == "space" then
